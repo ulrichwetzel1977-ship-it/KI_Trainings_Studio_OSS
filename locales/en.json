@@ -1,0 +1,129 @@
+{
+  "lang": "en",
+  "langName": "English",
+  "nav": {
+    "sources": "Knowledge Sources",
+    "datasets": "Dataset Inspector",
+    "hub": "Model Hub",
+    "training": "Text-LLM Training",
+    "chat": "Chat & Compare",
+    "vision": "Image Analysis & Vision",
+    "settings": "Settings & Setup",
+    "mobileStatus": "Mobile Status (/status)",
+    "controllerMode": "Controller Mode"
+  },
+  "common": {
+    "help": "Help & Best Practices",
+    "refresh": "Refresh",
+    "save": "Save",
+    "cancel": "Cancel",
+    "close": "Close",
+    "delete": "Delete",
+    "search": "Search",
+    "start": "Start",
+    "stop": "Stop",
+    "pause": "Pause",
+    "ready": "Ready",
+    "language": "Language"
+  },
+  "sources": {
+    "title": "Knowledge Sources → Training Data",
+    "subtitle": "Research domain topics, search your own local documents (PDF, DOCX, MD, TXT) and generate tailored .jsonl datasets.",
+    "helpTitle": "Help: Knowledge Sources & AI Topic Research",
+    "helpBody": [
+      "1. Describe your main topic & quality goal – the AI automatically plans non-overlapping subtopics.",
+      "2. Own Documents: Enable 'Search own documents' and point to any folder (MD, TXT, DOCX, PDF, CSV, JSON). The AI grounds its answers directly in your files.",
+      "3. Task Mix Profiles: Pick built-in presets (Domain Expert, Documents, Business, Software/SAP) or create & save custom mixes and custom task types right in the UI.",
+      "4. Tip: For large topics choose 8–12 subtopics × 8 pairs – progress is automatically checkpointed after every subtopic."
+    ]
+  },
+  "datasets": {
+    "title": "Dataset Inspector",
+    "subtitle": "Inspect, edit, add, translate, or combine your .jsonl training datasets.",
+    "newEntry": "New Entry",
+    "translate": "Translate with AI",
+    "combine": "Combine into Dataset",
+    "helpTitle": "Help: Dataset Inspector & JSONL Combiner",
+    "helpBody": [
+      "• High-Speed Search: Multiple words act as an AND search. Type #123 to jump directly to entry #123.",
+      "• Combine Files: Simply tick multiple .jsonl files in the left list – the Combine box appears right below (with deduplication & shuffle for better training).",
+      "• Maintain Entries: Use '+ New Entry' or 'Edit' anytime to add or refine specific Q&A pairs.",
+      "• AI Translator: Automatically translates datasets into additional target languages (DE, EN, FR, ES, IT)."
+    ]
+  },
+  "hub": {
+    "title": "Model Hub & Local Cache",
+    "subtitle": "Quick-filter official AI providers, hardware compatibility filter and local model cache manager.",
+    "onlyCompatible": "Only hardware-compatible models",
+    "helpTitle": "Help: Model Hub & Hardware Filter",
+    "helpBody": [
+      "• Hardware Filter (ON by default): Automatically hides models whose estimated 4-bit QLoRA VRAM exceeds your local GPU.",
+      "• For Remote GPU Servers or Colab: Turn off the hardware filter with 1 click to browse 35B–671B models as well.",
+      "• Local Cache: All downloaded models appear in the cache panel – click 'Use in Training' to jump straight into training with that model.",
+      "• Gated Models (e.g. Llama 3): Require a free HuggingFace token configured in Settings/Training."
+    ]
+  },
+  "training": {
+    "title": "QLoRA Training",
+    "subtitle": "Train compact LoRA adapters locally or on remote GPU servers with live loss curve, ETA & energy meter.",
+    "start": "Start Training",
+    "colab": "Colab Notebook",
+    "bestPractice": "Apply Best Practice",
+    "exportTitle": "Export Adapter",
+    "helpTitle": "Help: QLoRA Training & Model Exports (GGUF · OpenVINO · MLX)",
+    "helpBody": [
+      "• Best Practice: Click 'Apply Best Practice' – learning rate, LoRA rank, batch size and max length adapt automatically to the selected model.",
+      "• Pause & Resume: Auto-checkpoints are saved every 100 steps so you can pause and resume at the exact step anytime.",
+      "• GGUF Base vs. Quantization: llama.cpp first creates a clean base GGUF (Q8_0 or BF16), then optionally quantizes to Q4_K_M (best 4-bit quality) or Q4_0 (fastest on older CPUs).",
+      "• Intel NPU / OpenVINO: Choose 'INT4 Symmetric' for optimal Intel Core Ultra NPU performance.",
+      "• Note: Exports are paused while local training is running to protect your RAM/VRAM from OOM crashes."
+    ],
+    "tips": {
+      "target": "Select 'Local' for this PC's GPU, a single Remote GPU Node, or 'Multi-GPU Cluster' for distributed sharded training.",
+      "baseModel": "Your locally downloaded models appear at the very top and start immediately without downloading.",
+      "hfToken": "Only needed for gated models (e.g. Meta Llama). Use the opt-in toggle to decide whether to forward it transiently in RAM to remote GPU nodes.",
+      "quant": "4-Bit NF4 QLoRA saves ~70% VRAM while keeping near-full quality – recommended for 12–24 GB GPUs.",
+      "loraR": "LoRA Rank (r): 16 is the best all-round setting. For 12B+ models, r=8 saves VRAM.",
+      "maxLength": "Max token length per training sample. 768 tokens is ideal for 16 GB VRAM; 512 saves even more memory.",
+      "ggufOuttype": "Intermediate GGUF precision (Q8_0 or BF16) before final 4-bit quantization (Q4_K_M or Q4_0).",
+      "ollamaQuant": "Q4_K_M delivers the best 4-bit accuracy. Q4_0 is slightly faster on older CPUs with slightly lower precision."
+    }
+  },
+  "chat": {
+    "title": "Chat & Before/After Comparison",
+    "subtitle": "Test your trained LoRA adapter – optionally side-by-side against the base model & with assigned knowledge datasets.",
+    "clear": "Clear Chat",
+    "unload": "Free VRAM",
+    "send": "Send",
+    "helpTitle": "Help: Chat, Comparison & Knowledge Assignment",
+    "helpBody": [
+      "• Side-by-Side Comparison: Pick a LoRA adapter and enable 'Compare with base model' to see both answers side-by-side without doubling VRAM.",
+      "• Assign Knowledge: Select any .jsonl dataset – the Studio retrieves the top 3 matching entries for each question and injects them as live context.",
+      "• Temperature: 0.1–0.3 for factual/technical answers; 0.7–1.0 for creative writing.",
+      "• Free VRAM: Immediately unloads the chat model from GPU memory before starting a new training run."
+    ]
+  },
+  "vision": {
+    "title": "Image Analysis & Vision Training",
+    "subtitle": "Train multimodal VLM models (damage inspection, QLoRA) or fast image classifiers locally on your GPU.",
+    "helpTitle": "Help: Image Analysis & Vision Training",
+    "helpBody": [
+      "• Image → Analysis / Damage (VLM): Pick or create a profile, load a photo folder, generate AI drafts as training examples and run VLM QLoRA fine-tuning.",
+      "• Live Test: Upload a new photo right below to test your trained VLM adapter against the base model.",
+      "• Image → Category (Classification): Train fast ResNet/ConvNeXt/ViT classifiers from class folders (1 subfolder = 1 class) including ONNX export."
+    ]
+  },
+  "settings": {
+    "title": "Settings & Automatic Base Setup",
+    "subtitle": "Runs 100% without Administrator rights (GPU platform selection, path management, start.bat & tool installation).",
+    "checkSystem": "Check System",
+    "saveAndRun": "Save & Run Setup",
+    "helpTitle": "Help: Settings, Auto-Setup & Remote Servers",
+    "helpBody": [
+      "• 100% Non-Admin: All paths, environment variables and packages are configured strictly inside your user profile.",
+      "• Controller Mode: If this PC has no local GPU, enable 'Controller Mode' above and add your remote KI GPU-Node servers below.",
+      "• Tool Downloads: Check only the missing components on the left (red badges in 'System & Package Status') and click 'Save & Run Setup'.",
+      "• Editable Translations: Customize or add new languages directly in the locales/ folder (de.json, en.json)."
+    ]
+  }
+}

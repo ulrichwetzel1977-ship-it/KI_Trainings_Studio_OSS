@@ -1,0 +1,63 @@
+# === Python & Packaging ===
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+*.spec
+.pytest_cache/
+
+# === Virtual Environments ===
+.venv/
+venv/
+env/
+
+# === Lokale Benutzer-Konfiguration, Laufzeit-Status & Geheimnisse ===
+settings.json
+start.bat
+.env
+.env.*
+*.db
+*.sqlite
+*.sqlite3
+usage_stats.json
+usage_budget.json
+generator_checkpoint.json
+*-private.pem
+signing-key.pem
+*.key
+
+# === Grosse KI-Modelle, Gewichte, Exporte & Caches ===
+*.gguf
+*.safetensors
+*.pt
+*.pth
+*.onnx
+*.ckpt
+*.bin
+adapters/
+vlm_adapters/
+vision_models/
+exports/
+merged/
+hf_merged/
+ai_cache/
+tools/
+
+# === TypeScript / Node & Rust Build-Artefakte ===
+node_modules/
+frontend-ts/dist/
+backend-rust/target/
+
+# === Logs, Temp, OS & IDE ===
+*.log
+*.tmp
+*.part
+*.incomplete
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

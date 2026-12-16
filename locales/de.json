@@ -1,0 +1,129 @@
+{
+  "lang": "de",
+  "langName": "Deutsch",
+  "nav": {
+    "sources": "Wissensquellen",
+    "datasets": "Datensatz-Inspektor",
+    "hub": "Modell-Hub",
+    "training": "Text-LLM Training",
+    "chat": "Chat & Vergleich",
+    "vision": "Bildanalyse & Vision",
+    "settings": "Einstellungen & Setup",
+    "mobileStatus": "Handy-Status (/status)",
+    "controllerMode": "Controller-Modus"
+  },
+  "common": {
+    "help": "Hilfe & Best Practices",
+    "refresh": "Aktualisieren",
+    "save": "Speichern",
+    "cancel": "Abbrechen",
+    "close": "Schließen",
+    "delete": "Löschen",
+    "search": "Suchen",
+    "start": "Starten",
+    "stop": "Stopp",
+    "pause": "Pause",
+    "ready": "Bereit",
+    "language": "Sprache"
+  },
+  "sources": {
+    "title": "Wissensquellen → Trainingsdaten",
+    "subtitle": "Recherchiere Fachthemen, durchsuche eigene Dokumente (PDF, DOCX, MD, TXT) und erzeuge maßgeschneiderte .jsonl-Datensätze.",
+    "helpTitle": "Hilfe: Wissensquellen & KI-Themen-Recherche",
+    "helpBody": [
+      "1. Hauptthema & Ziel beschreiben – die KI plant daraus automatisch nicht-überlappende Unterthemen.",
+      "2. Eigene Dokumente: Aktiviere 'Eigene Dokumente durchsuchen' und gib einen Ordner an (MD, TXT, DOCX, PDF, CSV, JSON). Die KI zitiert dann gezielt aus deinen eigenen Dateien.",
+      "3. Aufgabenmix-Profile: Wähle fertige Vorlagen (Fachthemen, Dokumente, Business, Software/SAP) oder speichere eigene Mixe & eigene Aufgabentypen direkt in der Oberfläche.",
+      "4. Tipp: Bei großen Themenblöcken 8–12 Unterthemen × 8 Paare wählen – jeder Zwischenstand wird automatisch als Checkpoint gesichert."
+    ]
+  },
+  "datasets": {
+    "title": "Datensatz-Inspektor",
+    "subtitle": "Prüfe, bearbeite, ergänze, übersetze oder kombiniere deine .jsonl-Trainingsdaten.",
+    "newEntry": "Neuer Eintrag",
+    "translate": "Per KI übersetzen",
+    "combine": "Zu Lerndatei kombinieren",
+    "helpTitle": "Hilfe: Datensatz-Inspektor & JSONL-Kombinierer",
+    "helpBody": [
+      "• High-Speed-Suche: Mehrere Wörter wirken als UND-Suche. Mit #123 springst du direkt zu Eintrag Nr. 123.",
+      "• Dateien kombinieren: Hake links einfach mehrere .jsonl-Dateien an – direkt darunter erscheint die Kombinieren-Box (inkl. Duplikat-Entfernung & Shuffle für besseres Training).",
+      "• Eigene Einträge pflegen: Über '+ Neuer Eintrag' oder 'Bearbeiten' kannst du jederzeit gezielte Fragen & Musterantworten ergänzen.",
+      "• KI-Übersetzer: Übersetzt bestehende Trainingsdaten automatisiert in weitere Zielsprachen (DE, EN, FR, ES, IT)."
+    ]
+  },
+  "hub": {
+    "title": "Modell-Hub & Lokaler Cache",
+    "subtitle": "Schnellfilter nach offiziellen KI-Anbietern, Hardware-Kompatibilitätsfilter und lokaler Cache-Manager.",
+    "onlyCompatible": "Nur für meine Hardware geeignet",
+    "helpTitle": "Hilfe: Modell-Hub & Hardware-Filter",
+    "helpBody": [
+      "• Hardware-Filter (Standard aktiv): Blendet automatisch Modelle aus, deren geschätzter 4-Bit-QLoRA-VRAM-Bedarf größer als deine lokale GPU ist.",
+      "• Für Remote-GPU-Server oder Colab: Deaktiviere den Hardware-Filter mit 1 Klick, um auch 35B–671B Modelle zu sehen.",
+      "• Lokaler Cache: Alle bereits geladenen Modelle stehen oben im Cache-Bereich – per 'Im Training nutzen' springst du direkt mit diesem Modell ins Training.",
+      "• Gated Models (z. B. Llama 3): Erfordern einen kostenlosen HuggingFace-Token in den Einstellungen/Training."
+    ]
+  },
+  "training": {
+    "title": "QLoRA Training",
+    "subtitle": "Trainiere kompakte LoRA-Adapter lokal oder auf Remote-GPU-Servern mit Live-Loss-Kurve, Restzeit & Energie-Meter.",
+    "start": "Training starten",
+    "colab": "Colab-Notebook",
+    "bestPractice": "Best Practice setzen",
+    "exportTitle": "Adapter exportieren",
+    "helpTitle": "Hilfe: QLoRA Training & Modell-Exporte (GGUF · OpenVINO · MLX)",
+    "helpBody": [
+      "• Best Practice: Klicke auf 'Best Practice setzen' – Lernrate, LoRA-Rank, Batch-Size und Max-Length werden automatisch an das gewählte Modell angepasst.",
+      "• Pause & Fortsetzen: Auto-Checkpoints werden alle 100 Steps gesichert. Du kannst jederzeit pausieren und später exakt an diesem Step weitertrainieren.",
+      "• GGUF Basis vs. Quantisierung: llama.cpp erzeugt zuerst eine saubere Basis-GGUF (Q8_0 oder BF16) und quantisiert diese optional für Ollama/LM Studio auf Q4_K_M (beste 4-Bit-Qualität) oder Q4_0 (extra schnell auf älteren CPUs).",
+      "• Intel NPU / OpenVINO: Wähle 'INT4 Symmetrisch' für optimale Intel Core Ultra NPU-Performance.",
+      "• Hinweis: Während lokal ein Training läuft, ist der Export gesperrt, um deinen RAM/VRAM vor Abstürzen zu schützen."
+    ],
+    "tips": {
+      "target": "Wähle 'Lokal' für deine eigene GPU, einen einzelnen Remote GPU-Node oder 'Multi-GPU Cluster' für verteiltes Sharding-Training.",
+      "baseModel": "Deine lokal geladenen Modelle stehen ganz oben und starten sofort ohne Download.",
+      "hfToken": "Wird nur für geschützte Modelle (z. B. Meta Llama) benötigt. Per Opt-in-Schalter kannst du entscheiden, ob der Token temporär im RAM an Remote-Server übergeben wird.",
+      "quant": "4-Bit NF4 QLoRA spart ~70 % VRAM bei nahezu voller Trainingsqualität und ist Standard für 12–24 GB GPUs.",
+      "loraR": "LoRA Rank (r): 16 ist der beste Allround-Wert. Für große Modelle (12B+) spart r=8 VRAM.",
+      "maxLength": "Maximale Tokenlänge pro Trainingsbeispiel. 768 Tokens ist optimal für 16 GB VRAM; 512 spart noch mehr Speicher.",
+      "ggufOuttype": "Zwischenformat der Konvertierung (Q8_0 oder BF16). Danach erfolgt die eigentliche 4-Bit-Quantisierung (Q4_K_M oder Q4_0).",
+      "ollamaQuant": "Q4_K_M bietet die beste Qualität bei 4-Bit. Q4_0 ist minimal schneller auf älteren CPUs, aber etwas ungenauer."
+    }
+  },
+  "chat": {
+    "title": "Chat & Vorher-Nachher-Vergleich",
+    "subtitle": "Teste deinen trainierten LoRA-Adapter – optional im direkten Vergleich zum Basismodell & mit zugeordneten Wissenselementen.",
+    "clear": "Chat leeren",
+    "unload": "VRAM freigeben",
+    "send": "Senden",
+    "helpTitle": "Hilfe: Chat, Vergleich & Wissenszuordnung",
+    "helpBody": [
+      "• Vorher-Nachher-Vergleich: Wähle einen LoRA-Adapter und aktiviere 'Vergleich mit Basismodell' – du siehst beide Antworten direkt nebeneinander ohne doppelten VRAM-Verbrauch.",
+      "• Wissenselemente zuordnen: Wähle einen .jsonl-Datensatz aus – das Studio sucht zu jeder Frage automatisch die 3 relevantesten Einträge heraus und gibt sie dem Modell als Kontext mit.",
+      "• Temperatur: 0.1–0.3 für präzise Fachantworten & Code; 0.7–1.0 für kreative Texte.",
+      "• VRAM freigeben: Entlädt das Chat-Modell sofort aus der GPU, bevor du ein neues Training startest."
+    ]
+  },
+  "vision": {
+    "title": "Bildanalyse & Vision-Training",
+    "subtitle": "Trainiere multimodale VLM-Modelle (Schadensanalyse, Inspektion, QLoRA) oder schnelle Bild-Klassifikatoren lokal auf deiner GPU.",
+    "helpTitle": "Hilfe: Bildanalyse & Vision-Training",
+    "helpBody": [
+      "• Bild → Analyse / Schaden (VLM): Wähle ein Profil oder lege ein eigenes an, lade einen Foto-Ordner, erstelle KI-Entwürfe als Trainingsbeispiele und starte das VLM-QLoRA-Training.",
+      "• Live-Test: Lade direkt ein neues Foto hoch, um dein trainiertes VLM-Modell gegen das Basismodell zu testen.",
+      "• Bild → Kategorie (Klassifikation): Trainiere schnelle ResNet/ConvNeXt/ViT-Klassifikatoren aus Ordnerstrukturen (1 Unterordner = 1 Klasse) inklusive ONNX-Export."
+    ]
+  },
+  "settings": {
+    "title": "Einstellungen & Automatisches Basis-Setup",
+    "subtitle": "Läuft komplett ohne Administratorrechte (inkl. GPU-Plattform-Auswahl, Pfadpflege, start.bat & Tool-Installation).",
+    "checkSystem": "System prüfen",
+    "saveAndRun": "Speichern & Setup ausführen",
+    "helpTitle": "Hilfe: Einstellungen, Basis-Setup & Remote-Server",
+    "helpBody": [
+      "• 100 % ohne Admin-Rechte: Alle Pfade, Umgebungsvariablen und Pakete werden rein im Benutzerkonto eingerichtet.",
+      "• Controller-Modus: Wenn dieser PC keine eigene GPU hat, stelle oben 'Controller-Modus' ein und hinterlege unten deine Remote KI GPU-Node Server.",
+      "• Tool-Downloads: Hake links nur die Komponenten an, die fehlen (erkennbar an roten Chips unter '2. System- & Paket-Status') und klicke oben auf 'Speichern & Setup ausführen'.",
+      "• Sprachdateien pflegen: Du kannst eigene Übersetzungen direkt im Ordner locales/ (de.json, en.json) anpassen."
+    ]
+  }
+}

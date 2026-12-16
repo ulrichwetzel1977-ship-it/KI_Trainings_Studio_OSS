@@ -1,0 +1,975 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1020" />
+  <title>KI Trainings-Studio · Live-Status</title>
+  <link rel="icon" type="image/png" href="/icon_256.png" />
+  <style>
+    :root {
+      --bg: #0b1020;
+      --card: #121a2f;
+      --card-inner: #0d1426;
+      --border: #1f2b47;
+      --text: #e6edf8;
+      --muted: #8b9bb8;
+      --accent: #6366f1;
+      --green: #10b981;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --purple: #a855f7;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+      padding: 12px 12px 28px;
+      max-width: 760px;
+      margin: 0 auto;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 14px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .brand img { width: 34px; height: 34px; border-radius: 9px; flex-shrink: 0; }
+    .brand h1 { font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .brand-sub { font-size: 11.5px; color: var(--muted); }
+    .top-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .lang-btn {
+      background: var(--card-inner);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 4px 9px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      cursor: pointer;
+    }
+    .lang-btn:hover { border-color: var(--accent); }
+    .lang-btn:active { opacity: 0.8; }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      background: rgba(148, 163, 184, 0.14);
+      color: #cbd5e1;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+    }
+    .pill.live { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; border-color: rgba(16, 185, 129, 0.4); }
+    .pill.busy { background: rgba(99, 102, 241, 0.2); color: #c7d2fe; border-color: rgba(99, 102, 241, 0.5); }
+    .pill.warn { background: rgba(245, 158, 11, 0.16); color: #fcd34d; border-color: rgba(245, 158, 11, 0.4); }
+    .pill.err { background: rgba(239, 68, 68, 0.16); color: #fca5a5; border-color: rgba(239, 68, 68, 0.4); }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; display: inline-block; }
+    .dot.pulse { animation: pulse 1.6s infinite; }
+    @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.4; transform: scale(0.8); } }
+
+    .controls {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 12px;
+      font-size: 12px;
+      color: var(--muted);
+      flex-wrap: wrap;
+    }
+    .controls select, .controls button {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 5px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .controls button:active { opacity: 0.8; }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      margin-bottom: 12px;
+    }
+    .card.active-job {
+      border-color: rgba(99, 102, 241, 0.65);
+      box-shadow: 0 0 0 1px rgba(99, 102, 241, 0.2);
+    }
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .card-title { font-size: 14.5px; font-weight: 700; display: flex; align-items: center; gap: 7px; }
+    .card-sub { font-size: 12px; color: var(--muted); margin-top: 2px; word-break: break-word; }
+
+    .progress-wrap { margin: 10px 0 6px; }
+    .progress-meta { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-bottom: 5px; gap: 8px; }
+    .progress-track {
+      height: 10px;
+      background: var(--card-inner);
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+    .progress-fill {
+      height: 100%;
+      background: linear-gradient(90deg, #6366f1, #8b5cf6);
+      border-radius: 999px;
+      transition: width 0.35s ease;
+    }
+    .progress-fill.green { background: linear-gradient(90deg, #059669, #10b981); }
+    .progress-fill.amber { background: linear-gradient(90deg, #d97706, #f59e0b); }
+    .progress-fill.red { background: linear-gradient(90deg, #dc2626, #ef4444); }
+
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .metric {
+      background: var(--card-inner);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 10px;
+    }
+    .metric-label { font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
+    .metric-val { font-size: 14px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+
+    .chart-box {
+      margin-top: 10px;
+      background: var(--card-inner);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px;
+    }
+    .chart-title { font-size: 11px; color: var(--muted); margin-bottom: 4px; display: flex; justify-content: space-between; }
+
+    details.log-box {
+      margin-top: 10px;
+      background: var(--card-inner);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 10px;
+    }
+    details.log-box summary {
+      cursor: pointer;
+      font-size: 12px;
+      color: #a5b4fc;
+      font-weight: 600;
+      user-select: none;
+    }
+    .log-lines {
+      margin-top: 8px;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 11px;
+      color: #cbd5e1;
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 200px;
+      overflow-y: auto;
+      line-height: 1.45;
+    }
+
+    .hw-row { margin-bottom: 10px; }
+    .hw-row:last-child { margin-bottom: 0; }
+    .disks { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .disk-chip {
+      background: var(--card-inner);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 4px 8px;
+      font-size: 11.5px;
+      color: #cbd5e1;
+    }
+
+    .idle-list { display: flex; flex-direction: column; gap: 8px; }
+    .idle-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      background: var(--card-inner);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 11px;
+      font-size: 12.5px;
+    }
+    .idle-item-sub { font-size: 11px; color: var(--muted); }
+
+    footer {
+      text-align: center;
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-top: 14px;
+      padding: 8px;
+    }
+    .error-banner {
+      background: rgba(239, 68, 68, 0.14);
+      border: 1px solid rgba(239, 68, 68, 0.4);
+      color: #fecaca;
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 12.5px;
+      margin-bottom: 12px;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <img src="/icon_256.png" alt="Logo" onerror="this.style.display='none'" />
+      <div>
+        <h1 id="brand-title">KI Trainings-Studio · Status</h1>
+        <div class="brand-sub" id="host-info">Verbinde mit Server...</div>
+      </div>
+    </div>
+    <div class="top-right">
+      <button type="button" id="btn-lang-toggle" class="lang-btn" title="Sprache wechseln / Switch language">DE</button>
+      <span class="pill" id="global-status-pill"><span class="dot"></span> Lade...</span>
+    </div>
+  </header>
+
+  <div class="controls">
+    <span id="last-updated">Letztes Update: –</span>
+    <div style="display:flex; gap:6px; align-items:center;">
+      <select id="refresh-interval" aria-label="Aktualisierungsintervall">
+        <option value="5000" selected>Alle 5 Sek.</option>
+        <option value="10000">Alle 10 Sek.</option>
+        <option value="30000">Alle 30 Sek.</option>
+        <option value="0">Manuell</option>
+      </select>
+      <button id="btn-refresh-now" type="button">🔄 Jetzt</button>
+    </div>
+  </div>
+
+  <div class="error-banner" id="error-banner"></div>
+
+  <!-- Active Jobs Container -->
+  <div id="active-jobs-container"></div>
+
+  <!-- Remote GPU-Server & Multi-GPU Cluster Card -->
+  <section class="card" id="workers-card" style="display:none;">
+    <div class="card-head">
+      <div>
+        <div class="card-title" id="workers-title">🌐 Remote GPU-Server &amp; Cluster</div>
+        <div class="card-sub" id="workers-summary">Keine Remote-Server konfiguriert</div>
+      </div>
+      <span class="pill" id="workers-pill">0 Online</span>
+    </div>
+    <div id="workers-list" style="display:flex; flex-direction:column; gap:8px; margin-top:8px;"></div>
+    <div id="cluster-jobs-list" style="display:flex; flex-direction:column; gap:8px; margin-top:8px;"></div>
+  </section>
+
+  <!-- Hardware Card -->
+  <section class="card" id="hw-card">
+    <div class="card-head">
+      <div>
+        <div class="card-title" id="hw-title">🖥️ Hardware &amp; GPU</div>
+        <div class="card-sub" id="hw-gpu-name">Prüfe...</div>
+      </div>
+      <span class="pill" id="hw-temp-pill">–°C</span>
+    </div>
+    <div class="hw-row">
+      <div class="progress-meta">
+        <span>VRAM</span>
+        <span id="hw-vram-text">–</span>
+      </div>
+      <div class="progress-track"><div class="progress-fill" id="hw-vram-bar" style="width:0%"></div></div>
+    </div>
+    <div class="hw-row">
+      <div class="progress-meta">
+        <span id="hw-ram-label">System-RAM</span>
+        <span id="hw-ram-text">–</span>
+      </div>
+      <div class="progress-track"><div class="progress-fill green" id="hw-ram-bar" style="width:0%"></div></div>
+    </div>
+    <div class="metrics-grid" style="margin-top:8px;">
+      <div class="metric">
+        <div class="metric-label" id="hw-gpu-watt-label">⚡ GPU aktuell</div>
+        <div class="metric-val" id="hw-gpu-watt">– W</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label" id="hw-sys-watt-label">🏠 PC gesamt (≈)</div>
+        <div class="metric-val" id="hw-sys-watt">≈ – W</div>
+      </div>
+    </div>
+    <div class="disks" id="hw-disks"></div>
+  </section>
+
+  <!-- Sleep / Standby Control Card -->
+  <section class="card" id="sleep-card">
+    <div class="card-head">
+      <div>
+        <div class="card-title" id="sleep-title">🌙 Energiesparmodus</div>
+        <div class="card-sub" id="sleep-status-text">PC automatisch schlafen legen, sobald alle Jobs fertig sind – oder direkt im Leerlauf.</div>
+      </div>
+      <span class="pill" id="sleep-status-pill">AUS</span>
+    </div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">
+      <button type="button" id="btn-sleep-when-done" style="flex:1 1 200px; padding:10px 12px; border-radius:10px; border:1px solid #4f46e5; background:rgba(99,102,241,0.18); color:#e0e7ff; font-weight:600; font-size:13px; cursor:pointer;">
+        🌙 Nach Abschluss in Energiesparmodus
+      </button>
+      <button type="button" id="btn-sleep-now" style="flex:1 1 180px; padding:10px 12px; border-radius:10px; border:1px solid #334155; background:#0d1426; color:#cbd5e1; font-weight:600; font-size:13px; cursor:pointer;">
+        💤 Jetzt in Energiesparmodus
+      </button>
+    </div>
+  </section>
+
+  <!-- Other / Recent Tasks -->
+  <section class="card">
+    <div class="card-head">
+      <div class="card-title" id="overview-title">📋 Übersicht aller Dienste</div>
+    </div>
+    <div class="idle-list" id="overview-list"></div>
+  </section>
+
+  <footer id="footer-note">
+    🔒 Nur-Lese-Statusseite im lokalen Netzwerk – laufende Trainings &amp; Datenaufbauten werden nicht beeinflusst.
+  </footer>
+
+  <script>
+    let pollTimer = null;
+    let openLogs = new Set();
+    let lastData = null;
+    let currentLang = (localStorage.getItem("ki_studio_lang") || "de").toLowerCase().startsWith("en") ? "en" : "de";
+
+    function isEn() {
+      return currentLang === "en";
+    }
+
+    function tr(de, en) {
+      return isEn() ? en : de;
+    }
+
+    function localeTag() {
+      return isEn() ? "en-US" : "de-DE";
+    }
+
+    function applyStaticLang() {
+      document.documentElement.lang = currentLang;
+      document.title = tr("KI Trainings-Studio · Live-Status", "AI Training Studio · Live Status");
+      const langBtn = document.getElementById("btn-lang-toggle");
+      if (langBtn) {
+        langBtn.textContent = isEn() ? "EN · DE" : "DE · EN";
+        langBtn.title = tr("Auf Englisch umschalten", "Switch to German");
+      }
+      document.getElementById("brand-title").textContent = tr("KI Trainings-Studio · Status", "AI Training Studio · Status");
+      const sel = document.getElementById("refresh-interval");
+      if (sel) {
+        sel.setAttribute("aria-label", tr("Aktualisierungsintervall", "Refresh interval"));
+        const labels = [
+          tr("Alle 5 Sek.", "Every 5s"),
+          tr("Alle 10 Sek.", "Every 10s"),
+          tr("Alle 30 Sek.", "Every 30s"),
+          tr("Manuell", "Manual"),
+        ];
+        Array.from(sel.options).forEach((opt, i) => {
+          if (labels[i]) opt.textContent = labels[i];
+        });
+      }
+      document.getElementById("btn-refresh-now").textContent = tr("🔄 Jetzt", "🔄 Now");
+      document.getElementById("workers-title").textContent = tr("🌐 Remote GPU-Server & Cluster", "🌐 Remote GPU Servers & Cluster");
+      document.getElementById("hw-title").textContent = tr("🖥️ Hardware & GPU", "🖥️ Hardware & GPU");
+      document.getElementById("hw-ram-label").textContent = tr("System-RAM", "System RAM");
+      document.getElementById("hw-gpu-watt-label").textContent = tr("⚡ GPU aktuell", "⚡ GPU Current");
+      document.getElementById("hw-sys-watt-label").textContent = tr("🏠 PC gesamt (≈)", "🏠 PC Total (≈)");
+      document.getElementById("sleep-title").textContent = tr("🌙 Energiesparmodus", "🌙 Sleep Mode");
+      document.getElementById("btn-sleep-now").textContent = tr("💤 Jetzt in Energiesparmodus", "💤 Sleep Now");
+      document.getElementById("overview-title").textContent = tr("📋 Übersicht aller Dienste", "📋 All Services Overview");
+      document.getElementById("footer-note").textContent = tr(
+        "🔒 Nur-Lese-Statusseite im lokalen Netzwerk – laufende Trainings & Datenaufbauten werden nicht beeinflusst.",
+        "🔒 Read-only local network status page – running trainings & data pipelines are not affected."
+      );
+      if (!lastData) {
+        document.getElementById("host-info").textContent = tr("Verbinde mit Server...", "Connecting to server...");
+        document.getElementById("last-updated").textContent = tr("Letztes Update: –", "Last updated: –");
+        document.getElementById("hw-gpu-name").textContent = tr("Prüfe...", "Checking...");
+      }
+    }
+
+    function esc(s) {
+      return String(s ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function fmtDur(sec) {
+      const s = Math.max(0, Math.round(Number(sec) || 0));
+      const h = Math.floor(s / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      const r = s % 60;
+      if (h > 0) return `${h}h ${String(m).padStart(2, "0")}m`;
+      return `${m}m ${String(r).padStart(2, "0")}s`;
+    }
+
+    function statusBadge(status) {
+      const s = String(status || "idle").toLowerCase();
+      if (["training", "loading", "saving", "running", "merging", "converting", "importing"].includes(s)) {
+        return `<span class="pill busy"><span class="dot pulse"></span> ${esc(s.toUpperCase())}</span>`;
+      }
+      if (s === "completed") return `<span class="pill live">${tr("✅ FERTIG", "✅ DONE")}</span>`;
+      if (s === "paused") return `<span class="pill warn">${tr("⏸ PAUSIERT", "⏸ PAUSED")}</span>`;
+      if (s === "error") return `<span class="pill err">${tr("⚠️ FEHLER", "⚠️ ERROR")}</span>`;
+      if (s === "stopped") return `<span class="pill warn">${tr("⏹ GESTOPPT", "⏹ STOPPED")}</span>`;
+      return `<span class="pill">${tr("BEREIT", "READY")}</span>`;
+    }
+
+    function renderLossSvg(history) {
+      if (!Array.isArray(history) || history.length < 2) return "";
+      const pts = history.slice(-120).map((p) => Number(p.loss)).filter((v) => Number.isFinite(v));
+      if (pts.length < 2) return "";
+      const minV = Math.min(...pts);
+      const maxV = Math.max(...pts);
+      const span = Math.max(0.0001, maxV - minV);
+      const w = 320, h = 76, pad = 6;
+      const coords = pts.map((v, i) => {
+        const x = pad + (i / (pts.length - 1)) * (w - pad * 2);
+        const y = h - pad - ((v - minV) / span) * (h - pad * 2);
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      }).join(" ");
+      return `
+        <div class="chart-box">
+          <div class="chart-title">
+            <span>${tr(`📉 Loss-Verlauf (${pts.length} Punkte)`, `📉 Loss Curve (${pts.length} points)`)}</span>
+            <span>Min: ${minV.toFixed(4)} · ${tr("Aktuell", "Current")}: ${pts[pts.length - 1].toFixed(4)}</span>
+          </div>
+          <svg viewBox="0 0 ${w} ${h}" width="100%" height="76" preserveAspectRatio="none">
+            <polyline fill="none" stroke="#818cf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points="${coords}" />
+          </svg>
+        </div>
+      `;
+    }
+
+    function renderLogs(jobKey, logs) {
+      if (!Array.isArray(logs) || !logs.length) return "";
+      const isOpen = openLogs.has(jobKey) ? "open" : "";
+      const tail = logs.slice(-20).map(esc).join("\n");
+      return `
+        <details class="log-box" data-log-key="${esc(jobKey)}" ${isOpen}>
+          <summary>${tr(`Live-Protokoll (${logs.length} Zeilen)`, `Live Log (${logs.length} lines)`)}</summary>
+          <div class="log-lines">${tail}</div>
+        </details>
+      `;
+    }
+
+    function renderActiveCards(data) {
+      const container = document.getElementById("active-jobs-container");
+      const cards = [];
+
+      // 1. LLM Training
+      const tJob = data.training || {};
+      if (["loading", "training", "saving"].includes(tJob.status)) {
+        const pct = tJob.total_steps > 0 ? Math.min(100, Math.round((tJob.current_step / tJob.total_steps) * 100)) : 0;
+        let eta = "–";
+        if (tJob.current_step > 0 && tJob.total_steps > tJob.current_step && tJob.elapsed_sec > 2) {
+          const perStep = tJob.elapsed_sec / tJob.current_step;
+          eta = "~" + fmtDur(perStep * (tJob.total_steps - tJob.current_step));
+        }
+        const fmtNum = (n, dec) => isEn() ? Number(n || 0).toFixed(dec) : Number(n || 0).toFixed(dec).replace(".", ",");
+        cards.push(`
+          <section class="card active-job">
+            <div class="card-head">
+              <div>
+                <div class="card-title">${tr("🔥 LLM-Training läuft", "🔥 LLM Training Running")}</div>
+                <div class="card-sub">${esc(tJob.model_id)} · ${tr("Datensatz", "Dataset")}: ${esc(tJob.dataset)} → Adapter: <strong>${esc(tJob.adapter_name)}</strong></div>
+              </div>
+              ${statusBadge(tJob.status)}
+            </div>
+            <div class="card-sub">${esc(tJob.message)}</div>
+            <div class="progress-wrap">
+              <div class="progress-meta">
+                <span>Step ${tJob.current_step || 0} / ${tJob.total_steps || "?"}</span>
+                <strong>${pct}%</strong>
+              </div>
+              <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
+            </div>
+            <div class="metrics-grid">
+              <div class="metric"><div class="metric-label">${tr("Epoche", "Epoch")}</div><div class="metric-val">${Number(tJob.current_epoch || 0).toFixed(2)} / ${tJob.total_epochs || "-"}</div></div>
+              <div class="metric"><div class="metric-label">Loss</div><div class="metric-val">${tJob.latest_loss != null ? Number(tJob.latest_loss).toFixed(4) : "–"}</div></div>
+              <div class="metric"><div class="metric-label">${tr("Laufzeit", "Elapsed")}</div><div class="metric-val">${fmtDur(tJob.elapsed_sec)}</div></div>
+              <div class="metric"><div class="metric-label">${tr("Restzeit", "Remaining")}</div><div class="metric-val">${eta}</div></div>
+              <div class="metric"><div class="metric-label">${tr("⚡ GPU (Einheit)", "⚡ GPU (Session)")}</div><div class="metric-val">${fmtNum(tJob.energy?.gpu_kwh, 3)} kWh</div></div>
+              <div class="metric"><div class="metric-label">${tr("🏠 PC gesamt", "🏠 PC Total")}</div><div class="metric-val">≈ ${fmtNum(tJob.energy?.system_kwh, 3)} kWh (~${fmtNum(tJob.energy?.est_cost_eur, 2)} €)</div></div>
+            </div>
+            ${renderLossSvg(tJob.loss_history)}
+            ${renderLogs("training", tJob.logs)}
+          </section>
+        `);
+      }
+
+      // 2. Obsidian OKF Knowledge Generation
+      const ob = data.obsidian || {};
+      if (ob.status === "running") {
+        const pct = ob.total_notes > 0 ? Math.min(100, Math.round((ob.processed_notes / ob.total_notes) * 100)) : 0;
+        cards.push(`
+          <section class="card active-job">
+            <div class="card-head">
+              <div>
+                <div class="card-title">${tr("📚 Wissensaufbau (Obsidian OKF)", "📚 Knowledge Builder (Obsidian OKF)")}</div>
+                <div class="card-sub">${tr("Modus", "Mode")}: ${esc(ob.mode)} · ${tr("Zieldatensatz", "Target dataset")}: <strong>${esc(ob.dataset_name)}</strong></div>
+              </div>
+              ${statusBadge(ob.status)}
+            </div>
+            <div class="card-sub">${esc(ob.current_note || ob.message)}</div>
+            <div class="progress-wrap">
+              <div class="progress-meta">
+                <span>${tr("Notizen", "Notes")} ${ob.processed_notes || 0} / ${ob.total_notes || 0}</span>
+                <strong>${pct}%</strong>
+              </div>
+              <div class="progress-track"><div class="progress-fill green" style="width:${pct}%"></div></div>
+            </div>
+            <div class="metrics-grid">
+              <div class="metric"><div class="metric-label">${tr("Q&A-Paare", "Q&A Pairs")}</div><div class="metric-val">${(ob.generated_pairs || 0).toLocaleString(localeTag())}</div></div>
+              <div class="metric"><div class="metric-label">${tr("Anbieter", "Provider")}</div><div class="metric-val">${esc(ob.mode || "–")}</div></div>
+            </div>
+            ${renderLogs("obsidian", ob.logs)}
+          </section>
+        `);
+      }
+
+      // 3. Topic Research Knowledge Generation
+      const top = data.topic_research || {};
+      if (top.status === "running") {
+        const pct = top.total_subtopics > 0 ? Math.min(100, Math.round((top.processed_subtopics / top.total_subtopics) * 100)) : 0;
+        cards.push(`
+          <section class="card active-job">
+            <div class="card-head">
+              <div>
+                <div class="card-title">${tr("🔎 KI-Themen-Recherche (Datenaufbau)", "🔎 AI Topic Research (Data Generation)")}</div>
+                <div class="card-sub">${tr("Thema", "Topic")}: <strong>${esc(top.topic)}</strong> · ${tr("Datensatz", "Dataset")}: ${esc(top.dataset_name)}</div>
+              </div>
+              ${statusBadge(top.status)}
+            </div>
+            <div class="card-sub">${esc(top.current_subtopic || top.message)}</div>
+            <div class="progress-wrap">
+              <div class="progress-meta">
+                <span>${tr("Unterthemen", "Subtopics")} ${top.processed_subtopics || 0} / ${top.total_subtopics || 0}</span>
+                <strong>${pct}%</strong>
+              </div>
+              <div class="progress-track"><div class="progress-fill green" style="width:${pct}%"></div></div>
+            </div>
+            <div class="metrics-grid">
+              <div class="metric"><div class="metric-label">${tr("Q&A-Paare", "Q&A Pairs")}</div><div class="metric-val">${(top.generated_pairs || 0).toLocaleString(localeTag())}</div></div>
+              <div class="metric"><div class="metric-label">${tr("Anbieter", "Provider")}</div><div class="metric-val">${esc(top.mode || "–")}</div></div>
+            </div>
+            ${renderLogs("topic", top.logs)}
+          </section>
+        `);
+      }
+
+      // 4. Translator
+      const trans = data.translator || {};
+      if (trans.status === "running") {
+        const pct = trans.total > 0 ? Math.min(100, Math.round((trans.processed / trans.total) * 100)) : 0;
+        cards.push(`
+          <section class="card active-job">
+            <div class="card-head">
+              <div>
+                <div class="card-title">${tr("🌐 KI-Datensatz-Übersetzung", "🌐 AI Dataset Translation")}</div>
+                <div class="card-sub">${esc(trans.source_dataset)} → ${esc(trans.target_dataset)}</div>
+              </div>
+              ${statusBadge(trans.status)}
+            </div>
+            <div class="progress-wrap">
+              <div class="progress-meta">
+                <span>${tr("Einträge", "Entries")} ${trans.processed || 0} / ${trans.total || 0}</span>
+                <strong>${pct}%</strong>
+              </div>
+              <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
+            </div>
+            ${renderLogs("translator", trans.logs)}
+          </section>
+        `);
+      }
+
+      // 5. GGUF Export
+      const ex = data.export || {};
+      if (["merging", "converting", "importing"].includes(ex.status)) {
+        const pct = ex.total_steps ? Math.round(((ex.step || 0) / ex.total_steps) * 100) : 25;
+        cards.push(`
+          <section class="card active-job">
+            <div class="card-head">
+              <div>
+                <div class="card-title">📦 GGUF / Ollama Export</div>
+                <div class="card-sub">${esc(ex.export_name)} (${tr("Schritt", "Step")} ${ex.step || 0}/${ex.total_steps || 4})</div>
+              </div>
+              ${statusBadge(ex.status)}
+            </div>
+            <div class="card-sub">${esc(ex.message)}</div>
+            <div class="progress-wrap">
+              <div class="progress-track"><div class="progress-fill amber" style="width:${pct}%"></div></div>
+            </div>
+            ${renderLogs("export", ex.logs)}
+          </section>
+        `);
+      }
+
+      // 6. VLM / Vision Training
+      const vlm = data.vlm || {};
+      if (["loading", "training", "saving"].includes(vlm.status)) {
+        const pct = vlm.total_steps > 0 ? Math.min(100, Math.round((vlm.current_step / vlm.total_steps) * 100)) : 0;
+        cards.push(`
+          <section class="card active-job">
+            <div class="card-head">
+              <div>
+                <div class="card-title">${tr("🖼️ VLM Bildanalyse-Training", "🖼️ VLM Vision Training")}</div>
+                <div class="card-sub">${esc(vlm.model_id)} → ${esc(vlm.adapter_name)}</div>
+              </div>
+              ${statusBadge(vlm.status)}
+            </div>
+            <div class="progress-wrap">
+              <div class="progress-meta"><span>Step ${vlm.current_step || 0} / ${vlm.total_steps || "?"}</span><strong>${pct}%</strong></div>
+              <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
+            </div>
+            ${renderLogs("vlm", vlm.logs)}
+          </section>
+        `);
+      }
+
+      container.innerHTML = cards.join("");
+      container.querySelectorAll("details.log-box").forEach((det) => {
+        det.addEventListener("toggle", () => {
+          const k = det.dataset.logKey;
+          if (det.open) openLogs.add(k);
+          else openLogs.delete(k);
+        });
+      });
+    }
+
+    function renderHardware(gpu) {
+      if (!gpu) return;
+      const nameEl = document.getElementById("hw-gpu-name");
+      const tempPill = document.getElementById("hw-temp-pill");
+      const vramText = document.getElementById("hw-vram-text");
+      const vramBar = document.getElementById("hw-vram-bar");
+      const ramText = document.getElementById("hw-ram-text");
+      const ramBar = document.getElementById("hw-ram-bar");
+      const disksEl = document.getElementById("hw-disks");
+
+      const util = gpu.gpu_util_percent ?? gpu.utilization_pct ?? 0;
+      nameEl.textContent = gpu.available
+        ? `${gpu.name} · ${tr("Auslastung", "Usage")}: ${util}%`
+        : tr("Keine CUDA-GPU erkannt", "No CUDA GPU detected");
+
+      const temp = gpu.temperature_c || 0;
+      tempPill.textContent = `${temp}°C · ${util}% GPU`;
+      tempPill.className = temp >= 80 ? "pill err" : temp >= 70 ? "pill warn" : "pill live";
+
+      const vUsed = gpu.vram_used_mb || 0;
+      const vTot = gpu.vram_total_mb || 1;
+      const vPct = Math.min(100, Math.round((vUsed / vTot) * 100));
+      vramText.textContent = `${(vUsed / 1024).toFixed(1)} / ${(vTot / 1024).toFixed(1)} GB (${vPct}%)`;
+      vramBar.style.width = `${vPct}%`;
+      vramBar.className = vPct >= 90 ? "progress-fill red" : vPct >= 75 ? "progress-fill amber" : "progress-fill";
+
+      const cpu = gpu.cpu || {};
+      const rUsed = cpu.ram_used_gb ?? gpu.ram_used_gb ?? 0;
+      const rTot = cpu.ram_total_gb ?? gpu.ram_total_gb ?? 1;
+      const cpuPct = cpu.percent ?? gpu.cpu_pct ?? 0;
+      const rPct = Math.min(100, Math.round((rUsed / rTot) * 100));
+      ramText.textContent = `${rUsed} / ${rTot} GB (${rPct}%) · CPU ${cpuPct}%`;
+      ramBar.style.width = `${rPct}%`;
+
+      const p = gpu.power || {};
+      const gpuWEl = document.getElementById("hw-gpu-watt");
+      const sysWEl = document.getElementById("hw-sys-watt");
+      if (gpuWEl) {
+        const lim = p.gpu_limit_w ? ` / ${Math.round(p.gpu_limit_w)} W` : "";
+        gpuWEl.textContent = p.gpu_w != null ? `${Number(p.gpu_w).toFixed(1)} W${lim}` : "– W";
+      }
+      if (sysWEl) {
+        sysWEl.textContent = p.system_w != null ? `≈ ${Number(p.system_w).toFixed(0)} W` : "≈ – W";
+      }
+
+      const disks = gpu.disks || [];
+      disksEl.innerHTML = disks
+        .map((d) => `<span class="disk-chip">💾 ${esc(d.drive)} ${d.free_gb} GB ${tr("frei", "free")} (${d.percent ?? d.used_pct ?? 0}%)</span>`)
+        .join("");
+    }
+
+    function renderOverview(data) {
+      const tJob = data.training || {};
+      const ob = data.obsidian || {};
+      const top = data.topic_research || {};
+      const trans = data.translator || {};
+      const ex = data.export || {};
+      const readyTxt = tr("Bereit", "Ready");
+      const rows = [
+        {
+          title: tr("🔥 LLM-Training", "🔥 LLM Training"),
+          sub: tJob.adapter_name
+            ? `${tJob.adapter_name} (${tJob.dataset || "–"})${tJob.latest_loss != null ? " · Loss " + Number(tJob.latest_loss).toFixed(4) : ""}`
+            : tJob.message || readyTxt,
+          status: tJob.status,
+        },
+        {
+          title: tr("📚 Obsidian OKF Wissensaufbau", "📚 Obsidian OKF Knowledge Builder"),
+          sub: ob.dataset_name
+            ? `${ob.dataset_name} · ${ob.processed_notes || 0}/${ob.total_notes || 0} ${tr("Notizen", "notes")} · ${ob.generated_pairs || 0} ${tr("Paare", "pairs")}`
+            : ob.message || readyTxt,
+          status: ob.status,
+        },
+        {
+          title: tr("🔎 KI-Themen-Recherche", "🔎 AI Topic Research"),
+          sub: top.topic
+            ? `${top.topic} · ${top.processed_subtopics || 0}/${top.total_subtopics || 0} ${tr("Themen", "topics")} · ${top.generated_pairs || 0} ${tr("Paare", "pairs")}`
+            : top.message || readyTxt,
+          status: top.status,
+        },
+        {
+          title: tr("🌐 KI-Übersetzer", "🌐 AI Translator"),
+          sub: trans.target_dataset ? `${trans.source_dataset} → ${trans.target_dataset}` : trans.message || readyTxt,
+          status: trans.status,
+        },
+        {
+          title: "📦 GGUF / Ollama Export",
+          sub: ex.export_name ? `${ex.export_name} · ${ex.message || ""}` : ex.message || readyTxt,
+          status: ex.status,
+        },
+      ];
+      document.getElementById("overview-list").innerHTML = rows
+        .map(
+          (r) => `
+          <div class="idle-item">
+            <div style="min-width:0;">
+              <div style="font-weight:600;">${r.title}</div>
+              <div class="idle-item-sub">${esc(r.sub)}</div>
+            </div>
+            ${statusBadge(r.status)}
+          </div>`
+        )
+        .join("");
+    }
+
+    function renderAllData(data) {
+      document.getElementById("host-info").textContent =
+        `${data.hostname || "PC"} · ${data.lan_ip || "LAN"} · ${data.server_time || ""}`;
+
+      const pill = document.getElementById("global-status-pill");
+      const activeCount = (data.active_jobs || []).length;
+      if (activeCount > 0) {
+        pill.className = "pill busy";
+        pill.innerHTML = `<span class="dot pulse"></span> ${tr(
+          `${activeCount} Prozess${activeCount > 1 ? "e" : ""} aktiv`,
+          `${activeCount} job${activeCount > 1 ? "s" : ""} active`
+        )}`;
+      } else {
+        pill.className = "pill live";
+        pill.innerHTML = `<span class="dot"></span> ${tr("Bereit / Leerlauf", "Ready / Idle")}`;
+      }
+
+      document.getElementById("last-updated").textContent =
+        `${tr("Aktualisiert", "Updated")}: ${new Date().toLocaleTimeString(localeTag())}`;
+
+      renderActiveCards(data);
+      renderWorkers(data.workers || [], data.cluster_jobs || []);
+      renderHardware(data.gpu);
+      renderSleepControl(data.sleep || {}, activeCount);
+      renderOverview(data);
+    }
+
+    async function fetchStatus() {
+      const errBanner = document.getElementById("error-banner");
+      try {
+        const res = await fetch("/api/monitor/status", { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        lastData = data;
+        errBanner.style.display = "none";
+        renderAllData(data);
+      } catch (e) {
+        errBanner.style.display = "block";
+        errBanner.textContent = tr(
+          `Verbindung zum KI Trainings-Studio unterbrochen (${e.message}). Versuche es automatisch erneut...`,
+          `Connection to AI Training Studio lost (${e.message}). Retrying automatically...`
+        );
+        const pill = document.getElementById("global-status-pill");
+        pill.className = "pill err";
+        pill.innerHTML = `<span class="dot"></span> Offline`;
+      }
+    }
+
+    function renderWorkers(workers, clusterJobs) {
+      const card = document.getElementById("workers-card");
+      const list = document.getElementById("workers-list");
+      const clList = document.getElementById("cluster-jobs-list");
+      const pill = document.getElementById("workers-pill");
+      const summary = document.getElementById("workers-summary");
+      if (!card) return;
+      if (!workers.length && !clusterJobs.length) {
+        card.style.display = "none";
+        return;
+      }
+      card.style.display = "block";
+      const onlineCount = workers.filter((w) => w.online).length;
+      pill.className = onlineCount > 0 ? "pill live" : "pill";
+      pill.textContent = `${onlineCount}/${workers.length} Online`;
+      summary.textContent = `${workers.length} ${tr("Server", "servers")} · ${clusterJobs.length} ${tr("Cluster-Jobs", "cluster jobs")}`;
+
+      list.innerHTML = workers
+        .map((w) => {
+          const stClass = w.online ? "live" : "err";
+          const vram = w.vram_total_gb
+            ? `${(w.vram_used_gb ?? 0).toFixed(1)}/${w.vram_total_gb.toFixed(1)} GB VRAM`
+            : "";
+          const trBadge =
+            w.training_status && ["loading", "training", "saving"].includes(w.training_status)
+              ? `<span class="pill busy">🔥 Step ${w.training_step || 0}/${w.training_total_steps || "?"}</span>`
+              : `<span class="pill ${stClass}">${w.online ? "Online" : "Offline"}</span>`;
+          return `
+            <div style="background:var(--card-inner); border:1px solid var(--border); border-radius:10px; padding:9px 11px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+              <div>
+                <div style="font-weight:600; font-size:13px;">${esc(w.name || w.id)} <span style="color:var(--muted); font-weight:400; font-size:11px;">(${esc(w.server_type || "")})</span></div>
+                <div style="font-size:11.5px; color:var(--muted);">${esc(w.gpu_name || tr("Kein GPU-Name", "No GPU name"))} ${vram ? "· " + esc(vram) : ""}</div>
+              </div>
+              ${trBadge}
+            </div>`;
+        })
+        .join("");
+
+      clList.innerHTML = clusterJobs
+        .map((cj) => {
+          const shards = (cj.shards || [])
+            .map((s) => `${esc(s.worker_name || "Node")}: ${esc(s.status || "?")}`)
+            .join(" · ");
+          return `
+            <div style="background:rgba(99,102,241,0.1); border:1px solid rgba(99,102,241,0.35); border-radius:10px; padding:9px 11px;">
+              <div style="display:flex; justify-content:space-between; gap:8px;">
+                <strong style="font-size:12.5px;">⚡ Cluster: ${esc(cj.adapter_name || cj.id)}</strong>
+                <span class="pill busy">${esc(cj.status || tr("aktiv", "active"))}</span>
+              </div>
+              <div style="font-size:11.5px; color:var(--muted); margin-top:3px;">${shards || esc(cj.model_id || "")}</div>
+            </div>`;
+        })
+        .join("");
+    }
+
+    function setupTimer() {
+      if (pollTimer) clearInterval(pollTimer);
+      const ms = parseInt(document.getElementById("refresh-interval").value, 10);
+      if (ms > 0) {
+        pollTimer = setInterval(() => {
+          if (document.visibilityState === "visible") fetchStatus();
+        }, ms);
+      }
+    }
+
+    let _sleepArmed = false;
+    function renderSleepControl(sleep, activeCount) {
+      _sleepArmed = Boolean(sleep.sleep_when_done);
+      const pill = document.getElementById("sleep-status-pill");
+      const txt = document.getElementById("sleep-status-text");
+      const btnAuto = document.getElementById("btn-sleep-when-done");
+      const btnNow = document.getElementById("btn-sleep-now");
+
+      if (sleep.status === "sleeping") {
+        pill.className = "pill warn";
+        pill.textContent = tr("💤 SCHLÄFT GLEICH", "💤 SLEEPING SOON");
+      } else if (_sleepArmed) {
+        pill.className = "pill busy";
+        pill.textContent = tr("🌙 AKTIV", "🌙 ARMED");
+      } else {
+        pill.className = "pill";
+        pill.textContent = tr("AUS", "OFF");
+      }
+
+      if (sleep.message) {
+        txt.textContent = sleep.message;
+      } else {
+        txt.textContent = activeCount > 0
+          ? tr(
+              "Aktiviere Auto-Standby, damit der PC nach Abschluss aller laufenden Jobs automatisch Strom spart.",
+              "Enable auto-sleep so the PC automatically saves power once all running jobs finish."
+            )
+          : tr(
+              "Alle Jobs sind fertig – du kannst den PC jetzt direkt in den Energiesparmodus versetzen.",
+              "All jobs are finished – you can put the PC to sleep right now."
+            );
+      }
+
+      btnAuto.textContent = _sleepArmed
+        ? tr("✕ Auto-Energiesparmodus abbrechen", "✕ Cancel Auto-Sleep")
+        : tr("🌙 Nach Abschluss in Energiesparmodus", "🌙 Sleep When Done");
+      btnAuto.style.background = _sleepArmed ? "rgba(245,158,11,0.22)" : "rgba(99,102,241,0.18)";
+      btnAuto.style.borderColor = _sleepArmed ? "#f59e0b" : "#4f46e5";
+
+      btnNow.disabled = activeCount > 0;
+      btnNow.style.opacity = activeCount > 0 ? "0.45" : "1";
+      btnNow.title = activeCount > 0
+        ? tr(
+            "Erst verfügbar, wenn kein Job mehr läuft (nutze stattdessen 'Nach Abschluss')",
+            "Only available when no job is running (use 'Sleep When Done' instead)"
+          )
+        : tr(
+            "PC sofort in den Windows-Energiesparmodus versetzen",
+            "Put PC into Windows sleep mode immediately"
+          );
+    }
+
+    async function sendSleepControl(action) {
+      try {
+        const res = await fetch("/api/monitor/sleep-control", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        fetchStatus();
+      } catch (e) {
+        alert(e.message);
+      }
+    }
+
+    document.getElementById("btn-lang-toggle").addEventListener("click", () => {
+      currentLang = isEn() ? "de" : "en";
+      localStorage.setItem("ki_studio_lang", currentLang);
+      applyStaticLang();
+      if (lastData) renderAllData(lastData);
+    });
+
+    document.getElementById("btn-sleep-when-done").addEventListener("click", () => {
+      sendSleepControl(_sleepArmed ? "disarm" : "arm");
+    });
+    document.getElementById("btn-sleep-now").addEventListener("click", () => {
+      if (confirm(tr("Computer wirklich jetzt in den Windows-Energiesparmodus versetzen?", "Put this computer into Windows sleep mode now?"))) {
+        sendSleepControl("sleep_now");
+      }
+    });
+
+    document.getElementById("refresh-interval").addEventListener("change", setupTimer);
+    document.getElementById("btn-refresh-now").addEventListener("click", fetchStatus);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") fetchStatus();
+    });
+
+    applyStaticLang();
+    fetchStatus();
+    setupTimer();
+  </script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "llm-training"
+version = "1.0.0"
+description = "KI Trainings-Studio - Lokale Plattform fuer Text-LLM QLoRA, Obsidian OKF, VLM Bildanalyse & Vision"
+requires-python = ">=3.10"
+dependencies = [
+    "fastapi",
+    "uvicorn[standard]",
+    "pyyaml",
+    "psutil",
+    "python-multipart",
+    "requests",
+]
+
+[tool.setuptools.packages.find]
+include = ["backend*"]
