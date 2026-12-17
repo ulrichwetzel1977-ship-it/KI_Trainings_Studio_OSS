@@ -1,18 +1,12 @@
-# Kompiliert launcher.py in eine eigenstaendige, schlanke Windows-App (dist\KI_Trainings_Studio.exe)
-# Keine Administratorrechte erforderlich!
+﻿# Kompiliert launcher.py in eine eigenstaendige Windows-App (dist\KI_Trainings_Studio.exe)
+# Prueft & installiert fehlende Python/PyInstaller-Pakete automatisch – ohne Admin-Rechte!
 $ErrorActionPreference = "Stop"
+Set-Location $PSScriptRoot
 
-$VenvPython = Join-Path $PSScriptRoot ".venv\Scripts\python.exe"
-$VenvPip = Join-Path $PSScriptRoot ".venv\Scripts\pip.exe"
-if (-not (Test-Path $VenvPython)) {
-    $VenvPython = "python"
-    $VenvPip = "pip"
-}
+. (Join-Path $PSScriptRoot "scripts\ensure_prereqs.ps1")
+$VenvPython = Ensure-Venv -ProjectRoot $PSScriptRoot -InstallBuildTools
 
-Write-Host "Pruefe PyInstaller..." -ForegroundColor Cyan
-& $VenvPip install --quiet pyinstaller
-
-Write-Host "Baue KI_Trainings_Studio.exe (ohne Konsolenfenster)..." -ForegroundColor Cyan
+Write-Host "Baue KI_Trainings_Studio.exe (ohne Konsolenfenster, inkl. System-Tray)..." -ForegroundColor Cyan
 & $VenvPython -m PyInstaller `
     --onefile `
     --noconsole `
@@ -24,6 +18,7 @@ Write-Host "Baue KI_Trainings_Studio.exe (ohne Konsolenfenster)..." -ForegroundC
     --name "KI_Trainings_Studio" `
     launcher.py
 
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Write-Host ""
 Write-Host "Fertig! Die ausfuehrbare Datei liegt unter: .\dist\KI_Trainings_Studio.exe" -ForegroundColor Green
-Write-Host "Fuer andere Rechner: Nutze den Setup-Installer (build_installer.ps1) inkl. Rust Control-Plane & TypeScript UI." -ForegroundColor Yellow
+Write-Host "Fuer andere Rechner: Nutze den Setup-Installer (.\build_installer.ps1) inkl. Rust Control-Plane & TypeScript UI." -ForegroundColor Yellow
