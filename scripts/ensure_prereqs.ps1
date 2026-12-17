@@ -69,6 +69,18 @@ function Ensure-Python312 {
     throw "Python 3.12 konnte nicht automatisch installiert werden. Bitte manuell von https://www.python.org/downloads/ installieren."
 }
 
+function Test-PyImports {
+    param([string]$PythonExe, [string]$ImportStmt)
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        & $PythonExe -c $ImportStmt 2>$null | Out-Null
+        return ($LASTEXITCODE -eq 0)
+    } finally {
+        $ErrorActionPreference = $prev
+    }
+}
+
 function Ensure-Venv {
     param(
         [Parameter(Mandatory = $true)][string]$ProjectRoot,
@@ -106,23 +118,21 @@ function Ensure-Venv {
         }
         if ($LASTEXITCODE -ne 0) { throw "Installation der Basis-Pakete fehlgeschlagen." }
     } else {
-        & $venvPy -c "import fastapi, uvicorn, yaml, psutil" *> $null
-        if ($LASTEXITCODE -ne 0) {
+        if (-not (Test-PyImports $venvPy "import fastapi, uvicorn, yaml, psutil, requests, huggingface_hub, PIL")) {
             Write-Host "[Setup] Ergaenze fehlende Python Basis-Pakete..." -ForegroundColor Cyan
             $reqFile = Join-Path $ProjectRoot "requirements-bootstrap.txt"
             if (Test-Path $reqFile) {
-                & $venvPip install --quiet -r $reqFile
+                & $venvPy -m pip install --quiet -r $reqFile
             } else {
-                & $venvPip install --quiet fastapi "uvicorn[standard]" pyyaml psutil python-multipart requests
+                & $venvPy -m pip install --quiet fastapi "uvicorn[standard]" pyyaml psutil python-multipart requests huggingface_hub pillow
             }
         }
     }
 
     if ($InstallBuildTools) {
-        & $venvPy -c "import PyInstaller, pystray, PIL" *> $null
-        if ($LASTEXITCODE -ne 0) {
+        if (-not (Test-PyImports $venvPy "import PyInstaller, pystray, PIL")) {
             Write-Host "[Setup] Installiere Build-Pakete (pyinstaller, pystray, pillow)..." -ForegroundColor Cyan
-            & $venvPip install --quiet pyinstaller pystray pillow
+            & $venvPy -m pip install --quiet pyinstaller pystray pillow
             if ($LASTEXITCODE -ne 0) { throw "Installation von pyinstaller/pystray/pillow fehlgeschlagen." }
         }
     }
@@ -212,6 +222,28 @@ function Ensure-FrontendBuilt {
     } finally {
         Pop-Location
     }
+}
+
+function Get-FreeTcpPort {
+    param(
+        [int]$Preferred = 8000,
+        [int[]]$Exclude = @()
+    )
+    $candidates = @($Preferred, ($Preferred + 80), ($Preferred + 88), ($Preferred + 90), ($Preferred + 100))
+    foreach ($p in $candidates) {
+        if ($Exclude -contains $p) { continue }
+        try {
+            $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Any, $p)
+            $listener.Start()
+            $listener.Stop()
+            return $p
+        } catch {}
+    }
+    $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Any, 0)
+    $listener.Start()
+    $freePort = $listener.LocalEndpoint.Port
+    $listener.Stop()
+    return $freePort
 }
 
 function Ensure-RustBuilt {

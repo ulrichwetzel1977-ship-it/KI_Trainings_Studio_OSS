@@ -3,3 +3,6 @@ uvicorn[standard]
 pyyaml
 psutil
 python-multipart
+requests
+huggingface_hub
+pillow

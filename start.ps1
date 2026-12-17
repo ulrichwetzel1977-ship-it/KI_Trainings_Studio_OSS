@@ -14,10 +14,16 @@ $env:USE_HUB_KERNELS = "NO"
 $env:NO_PROXY = "127.0.0.1,localhost,::1"
 $env:no_proxy = "127.0.0.1,localhost,::1"
 $env:KI_PROJECT_ROOT = $PSScriptRoot
-$env:KI_RUST_PORT = if ($env:KI_RUST_PORT) { $env:KI_RUST_PORT } else { "8000" }
-$env:KI_RUST_BIND = "0.0.0.0:$($env:KI_RUST_PORT)"
-$env:KI_ML_WORKER_URL = "http://127.0.0.1:8001"
-$env:KI_PUBLIC_PORT = $env:KI_RUST_PORT
+$PreferredPort = if ($env:KI_RUST_PORT) { [int]$env:KI_RUST_PORT } else { 8000 }
+$ActivePort = Get-FreeTcpPort -Preferred $PreferredPort
+$WorkerPort = Get-FreeTcpPort -Preferred 8001 -Exclude @($ActivePort)
+if ($ActivePort -ne $PreferredPort) {
+    Write-Host "[Hinweis] Port $PreferredPort ist bereits belegt -> nutze automatisch freien Port $ActivePort." -ForegroundColor Yellow
+}
+$env:KI_RUST_PORT = "$ActivePort"
+$env:KI_RUST_BIND = "0.0.0.0:$ActivePort"
+$env:KI_ML_WORKER_URL = "http://127.0.0.1:$WorkerPort"
+$env:KI_PUBLIC_PORT = "$ActivePort"
 
 # 1. Voraussetzungen automatisch pruefen & fehlende Tools/Builds nachladen
 $VenvPython = Ensure-Venv -ProjectRoot $PSScriptRoot
@@ -30,8 +36,8 @@ $LanIP = try {
         Select-Object -First 1 -ExpandProperty IPAddress)
 } catch { $null }
 
-Write-Host "Starte internen Python ML-Worker auf http://127.0.0.1:8001 ..." -ForegroundColor DarkCyan
-$WorkerProc = Start-Process -FilePath $VenvPython -ArgumentList "-m","uvicorn","backend.main:app","--host","127.0.0.1","--port","8001" -WorkingDirectory $PSScriptRoot -PassThru -NoNewWindow
+Write-Host "Starte internen Python ML-Worker auf http://127.0.0.1:$WorkerPort ..." -ForegroundColor DarkCyan
+$WorkerProc = Start-Process -FilePath $VenvPython -ArgumentList "-m","uvicorn","backend.main:app","--host","127.0.0.1","--port","$WorkerPort" -WorkingDirectory $PSScriptRoot -PassThru -NoNewWindow
 
 try {
     $StudioUrl = "http://127.0.0.1:$($env:KI_RUST_PORT)"
