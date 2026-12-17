@@ -23,17 +23,17 @@ function Find-Python312 {
         "$env:USERPROFILE\AppData\Local\Programs\Python\Python312\python.exe"
     )
     foreach ($c in $candidates) {
-        if (Test-Path $c) { return @($c) }
+        if (Test-Path $c) { return [PSCustomObject]@{ Exe = $c; Args = @() } }
     }
     $pyLauncher = Get-Command py -ErrorAction SilentlyContinue
     if ($pyLauncher) {
         & py -3.12 --version *> $null
-        if ($LASTEXITCODE -eq 0) { return @("py", "-3.12") }
+        if ($LASTEXITCODE -eq 0) { return [PSCustomObject]@{ Exe = $pyLauncher.Source; Args = @("-3.12") } }
     }
     $pyCmd = Get-Command python -ErrorAction SilentlyContinue
     if ($pyCmd) {
         & python -c "import sys; assert (3,10) <= sys.version_info[:2] <= (3,12)" *> $null
-        if ($LASTEXITCODE -eq 0) { return @($pyCmd.Source) }
+        if ($LASTEXITCODE -eq 0) { return [PSCustomObject]@{ Exe = $pyCmd.Source; Args = @() } }
     }
     return $null
 }
@@ -90,11 +90,8 @@ function Ensure-Venv {
         $basePy = Ensure-Python312
         Write-Host "[Setup] Erstelle isolierte Python-Umgebung (.venv)..." -ForegroundColor Cyan
         if (Test-Path $localVenv) { Remove-Item $localVenv -Recurse -Force -ErrorAction SilentlyContinue }
-        if ($basePy.Count -gt 1) {
-            & $basePy[0] $basePy[1..($basePy.Count - 1)] -m venv $localVenv
-        } else {
-            & $basePy[0] -m venv $localVenv
-        }
+        $venvArgs = @($basePy.Args) + @("-m", "venv", $localVenv)
+        & $basePy.Exe @venvArgs
         if ($LASTEXITCODE -ne 0) { throw "Konnte Python .venv nicht erstellen." }
         $venvPy = Join-Path $localVenv "Scripts\python.exe"
         $venvPip = Join-Path $localVenv "Scripts\pip.exe"
