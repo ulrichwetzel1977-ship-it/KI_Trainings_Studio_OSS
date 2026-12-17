@@ -97,7 +97,7 @@ function Ensure-Venv {
         $venvPip = Join-Path $localVenv "Scripts\pip.exe"
 
         Write-Host "[Setup] Installiere Python Basis-Pakete (requirements-bootstrap.txt)..." -ForegroundColor Cyan
-        & $venvPip install --quiet -U pip wheel
+        & $venvPy -m pip install --quiet -U pip wheel
         $reqFile = Join-Path $ProjectRoot "requirements-bootstrap.txt"
         if (Test-Path $reqFile) {
             & $venvPip install --quiet -r $reqFile
