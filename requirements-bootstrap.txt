@@ -6,3 +6,4 @@ python-multipart
 requests
 huggingface_hub
 pillow
+pypdf

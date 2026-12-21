@@ -44,6 +44,7 @@ from .export_service import delete_export, export_service, list_exports
 from .external_synthesizer import detect_cli_providers, list_ollama_models
 from .gpu_monitor import free_cuda_memory, get_gpu_status
 from .inference_service import inference_service
+from .kichat_service import kichat_service
 from .model_hub import (
     delete_local_model,
     list_local_models,
@@ -59,13 +60,19 @@ from .remote_workers import (
     delete_worker,
     get_compute_settings,
     get_local_worker_token,
+    get_remote_vlm_status,
     list_cluster_jobs,
     list_workers_with_status,
     merge_cluster_shards,
     pull_remote_adapter,
+    pull_remote_vlm_adapter,
     save_compute_settings,
     start_cluster_sharded_training,
     start_remote_training,
+    start_remote_vlm_training,
+    stop_remote_vlm_training,
+    test_worker_connection,
+    update_worker,
 )
 from .topic_researcher import (
     clear_topic_checkpoint,
@@ -106,11 +113,13 @@ from .vision_service import (
     scan_image_folder,
     vision_trainer,
 )
+from .vlm_report_importer import report_importer
 from .vlm_service import (
     delete_vlm_adapter,
     delete_vlm_annotation,
     list_vlm_adapters,
     list_vlm_annotations,
+    list_vlm_cases,
     save_vlm_annotation,
     scan_vlm_photos,
     vlm_inference,
@@ -472,6 +481,35 @@ class VlmAnnotationRequest(BaseModel):
     user_prompt: str
     assistant: str
     system_prompt: str = ""
+    case_id: str = ""
+    case_title: str = ""
+    structured_fields: Dict[str, str] = Field(default_factory=dict)
+    source_report: str = ""
+
+
+class VlmReportImportRequest(BaseModel):
+    use_case_id: str = "bootsschaden_gutachter"
+    case_id: str = ""
+    case_title: str = ""
+    report_path: str
+    photo_folder: str = ""
+    extract_embedded_images: bool = True
+    also_create_text_dataset: bool = True
+    use_llm_refine: bool = False
+    llm_endpoint: str = "http://127.0.0.1:11434/v1"
+    llm_model: str = "qwen3:8b"
+    llm_api_key: str = ""
+    system_prompt: str = ""
+    user_prompt: str = ""
+
+
+class VlmFollowupRequest(BaseModel):
+    base_model: str
+    adapter_path: str = ""
+    report_context: str
+    history: List[Dict[str, str]] = Field(default_factory=list)
+    question: str
+    system_prompt: str = ""
 
 
 class VlmDraftRequest(BaseModel):
@@ -494,6 +532,7 @@ class VlmTrainRequest(BaseModel):
     lora_r: int = 16
     lora_alpha: int = 32
     max_image_size: int = 512
+    forward_hf_token: bool = False
 
 
 # --- System & GPU ---
@@ -1231,6 +1270,31 @@ def api_add_worker(req: WorkerCreateRequest) -> Dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(e))
 
 
+@app.put("/api/workers/{worker_id}")
+def api_update_worker(worker_id: str, req: WorkerCreateRequest) -> Dict[str, Any]:
+    try:
+        return update_worker(
+            worker_id,
+            name=req.name,
+            url=req.url,
+            api_token=req.api_token,
+            server_type=req.server_type,
+            default_model=req.default_model,
+        )
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/workers/{worker_id}/test")
+def api_test_worker(worker_id: str) -> Dict[str, Any]:
+    try:
+        return test_worker_connection(worker_id)
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
 @app.delete("/api/workers/{worker_id}")
 def api_delete_worker(worker_id: str) -> Dict[str, Any]:
     try:
@@ -1331,6 +1395,50 @@ def api_merge_cluster_shards(req: MergeShardsRequest) -> Dict[str, Any]:
 def api_worker_pull_adapter(worker_id: str, adapter_name: str) -> Dict[str, Any]:
     try:
         return pull_remote_adapter(worker_id, adapter_name)
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=str(e))
+
+
+@app.post("/api/workers/{worker_id}/vlm/train/start")
+def api_worker_vlm_train_start(worker_id: str, req: VlmTrainRequest) -> Dict[str, Any]:
+    try:
+        return start_remote_vlm_training(worker_id, req.model_dump())
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=str(e))
+
+
+@app.get("/api/workers/{worker_id}/vlm/train/status")
+def api_worker_vlm_train_status(worker_id: str) -> Dict[str, Any]:
+    try:
+        return get_remote_vlm_status(worker_id)
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=str(e))
+
+
+@app.post("/api/workers/{worker_id}/vlm/train/stop")
+def api_worker_vlm_train_stop(worker_id: str) -> Dict[str, Any]:
+    try:
+        return stop_remote_vlm_training(worker_id)
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=str(e))
+
+
+@app.post("/api/workers/{worker_id}/vlm/adapters/{adapter_name}/pull")
+def api_worker_pull_vlm_adapter(worker_id: str, adapter_name: str) -> Dict[str, Any]:
+    try:
+        return pull_remote_vlm_adapter(worker_id, adapter_name)
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
@@ -1568,9 +1676,87 @@ def api_vlm_scan(req: VlmScanRequest) -> Dict[str, Any]:
 @app.get("/api/vlm/image")
 def api_vlm_image(path: str):
     p = Path(path)
-    if not p.exists() or not p.is_file() or p.suffix.lower() not in {".jpg", ".jpeg", ".png", ".webp", ".bmp"}:
+    if not p.exists() or not p.is_file() or p.suffix.lower() not in {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}:
         raise HTTPException(status_code=404, detail="Bilddatei nicht gefunden.")
     return FileResponse(str(p))
+
+
+@app.get("/api/vlm/cases")
+def api_vlm_cases(use_case_id: str = "bootsschaden_gutachter") -> Dict[str, Any]:
+    cases = list_vlm_cases(use_case_id)
+    return {"use_case_id": use_case_id, "total_cases": len(cases), "cases": cases}
+
+
+@app.post("/api/vlm/report-import/start")
+def api_vlm_report_import_start(req: VlmReportImportRequest) -> Dict[str, Any]:
+    try:
+        return report_importer.start_import(req.model_dump())
+    except RuntimeError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/vlm/report-import/upload")
+async def api_vlm_report_import_upload(
+    file: UploadFile = File(...),
+    use_case_id: str = Form("bootsschaden_gutachter"),
+    case_id: str = Form(""),
+    case_title: str = Form(""),
+    photo_folder: str = Form(""),
+    extract_embedded_images: bool = Form(True),
+    also_create_text_dataset: bool = Form(True),
+    use_llm_refine: bool = Form(False),
+    llm_endpoint: str = Form("http://127.0.0.1:11434/v1"),
+    llm_model: str = Form("qwen3:8b"),
+    llm_api_key: str = Form(""),
+    system_prompt: str = Form(""),
+    user_prompt: str = Form(""),
+) -> Dict[str, Any]:
+    try:
+        from .config import VLM_DATASETS_DIR
+
+        uploads_dir = VLM_DATASETS_DIR / "uploaded_reports"
+        uploads_dir.mkdir(parents=True, exist_ok=True)
+        safe_fn = Path(file.filename or "gutachten.pdf").name
+        dest = uploads_dir / f"{datetime.now().strftime('%Y%m%d_%H%M%S')}_{safe_fn}"
+        raw = await file.read()
+        if not raw:
+            raise HTTPException(status_code=400, detail="Leere Gutachten-Datei.")
+        dest.write_bytes(raw)
+        return report_importer.start_import(
+            {
+                "use_case_id": use_case_id,
+                "case_id": case_id or Path(safe_fn).stem,
+                "case_title": case_title or Path(safe_fn).stem,
+                "report_path": str(dest),
+                "photo_folder": photo_folder,
+                "extract_embedded_images": extract_embedded_images,
+                "also_create_text_dataset": also_create_text_dataset,
+                "use_llm_refine": use_llm_refine,
+                "llm_endpoint": llm_endpoint,
+                "llm_model": llm_model,
+                "llm_api_key": llm_api_key,
+                "system_prompt": system_prompt,
+                "user_prompt": user_prompt,
+            }
+        )
+    except HTTPException:
+        raise
+    except RuntimeError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/vlm/report-import/status")
+def api_vlm_report_import_status() -> Dict[str, Any]:
+    return report_importer.get_status()
+
+
+@app.post("/api/vlm/report-import/stop")
+def api_vlm_report_import_stop() -> Dict[str, Any]:
+    return report_importer.stop_import()
 
 
 @app.post("/api/vlm/annotations")
@@ -1581,6 +1767,10 @@ def api_vlm_save_annotation(req: VlmAnnotationRequest) -> Dict[str, Any]:
         user_prompt=req.user_prompt,
         assistant=req.assistant,
         system_prompt=req.system_prompt,
+        case_id=req.case_id,
+        case_title=req.case_title,
+        structured_fields=req.structured_fields,
+        source_report=req.source_report,
     )
 
 
@@ -1694,6 +1884,72 @@ async def api_vlm_analyze(
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"VLM-Analyse fehlgeschlagen: {e}")
+
+
+@app.post("/api/vlm/analyze-multi")
+async def api_vlm_analyze_multi(
+    base_model: str = Form(...),
+    adapter_path: str = Form(""),
+    prompt: str = Form(...),
+    system_prompt: str = Form(""),
+    consolidate: bool = Form(True),
+    files: List[UploadFile] = File(...),
+) -> Dict[str, Any]:
+    if trainer_service.get_status()["status"] in {"loading", "training", "saving"}:
+        raise HTTPException(
+            status_code=409,
+            detail="Während eines laufenden LLM-Trainings ist die VLM-Bildanalyse pausiert (VRAM-Schutz).",
+        )
+    if vlm_trainer.get_status()["status"] in {"loading", "training", "saving"}:
+        raise HTTPException(status_code=409, detail="VLM-Training läuft gerade (VRAM-Schutz).")
+    if not files:
+        raise HTTPException(status_code=400, detail="Bitte mindestens ein Foto hochladen.")
+    try:
+        import io
+        from PIL import Image
+
+        loaded: List[tuple[str, Any]] = []
+        for f in files[:40]:
+            raw = await f.read()
+            if not raw:
+                continue
+            loaded.append((f.filename or f"foto_{len(loaded) + 1}.jpg", Image.open(io.BytesIO(raw))))
+        if not loaded:
+            raise HTTPException(status_code=400, detail="Keine gültigen Bilddateien empfangen.")
+        inference_service.unload()
+        return vlm_inference.analyze_case_images(
+            base_model=base_model,
+            images_with_names=loaded,
+            prompt=prompt,
+            system_prompt=system_prompt,
+            adapter_path=adapter_path.strip() or None,
+            consolidate=consolidate,
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Multi-Foto-Analyse fehlgeschlagen: {e}")
+
+
+@app.post("/api/vlm/followup")
+def api_vlm_followup(req: VlmFollowupRequest) -> Dict[str, Any]:
+    if trainer_service.get_status()["status"] in {"loading", "training", "saving"}:
+        raise HTTPException(status_code=409, detail="LLM-Training läuft gerade (VRAM-Schutz).")
+    if vlm_trainer.get_status()["status"] in {"loading", "training", "saving"}:
+        raise HTTPException(status_code=409, detail="VLM-Training läuft gerade (VRAM-Schutz).")
+    try:
+        inference_service.unload()
+        reply = vlm_inference.followup_chat(
+            base_model=req.base_model,
+            report_context=req.report_context,
+            history=req.history,
+            question=req.question,
+            system_prompt=req.system_prompt,
+            adapter_path=req.adapter_path.strip() or None,
+        )
+        return {"reply": reply}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Rückfrage fehlgeschlagen: {e}")
 
 
 # --- Chat & Inference ---
@@ -1950,11 +2206,34 @@ def api_monitor_status(request: Request) -> Dict[str, Any]:
     }
 
 
+@app.get("/api/assistant/status")
+def api_assistant_status() -> Dict[str, Any]:
+    return kichat_service.get_status()
+
+
+@app.get("/api/assistant/settings")
+def api_assistant_get_settings() -> Dict[str, Any]:
+    return kichat_service.get_settings()
+
+
+@app.post("/api/assistant/settings")
+def api_assistant_save_settings(payload: Dict[str, Any]) -> Dict[str, Any]:
+    saved = kichat_service.save_settings(payload or {})
+    return {"ok": True, "settings": saved, "status": kichat_service.get_status()}
+
+
+@app.post("/api/assistant/context")
+def api_assistant_set_context(payload: Dict[str, Any]) -> Dict[str, Any]:
+    return {"ok": True, "context": kichat_service.set_context(payload or {})}
+
+
 @app.get("/api/locales")
 def api_list_locales() -> Dict[str, Any]:
     items: List[Dict[str, str]] = []
     if LOCALES_DIR.exists():
         for f in sorted(LOCALES_DIR.glob("*.json")):
+            if f.stem.startswith("_"):
+                continue
             code = f.stem.lower()
             name = code.upper()
             try:

@@ -5,6 +5,7 @@ import random
 import re
 import shutil
 import tempfile
+import time
 import uuid
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
@@ -142,6 +143,106 @@ def add_worker(
     }
 
 
+def update_worker(
+    worker_id: str,
+    name: Optional[str] = None,
+    url: Optional[str] = None,
+    api_token: Optional[str] = None,
+    server_type: Optional[str] = None,
+    default_model: Optional[str] = None,
+) -> Dict[str, Any]:
+    workers = list_registered_workers()
+    target = None
+    for w in workers:
+        if w["id"] == worker_id:
+            target = w
+            break
+    if target is None:
+        raise FileNotFoundError(f"GPU-Server '{worker_id}' nicht gefunden.")
+
+    if server_type is not None and server_type.strip():
+        wtype = server_type.strip().lower()
+        if wtype not in VALID_WORKER_TYPES:
+            raise ValueError(f"Unbekannter Server-Typ: {server_type}")
+        target["server_type"] = wtype
+    if url is not None and url.strip():
+        norm_url = _normalize_url(url)
+        if not norm_url:
+            raise ValueError("Bitte eine gültige Server-URL angeben.")
+        target["url"] = norm_url
+    if name is not None and name.strip():
+        target["name"] = name.strip()
+    # Keep existing token if api_token is empty/omitted during edit
+    if api_token is not None and api_token.strip():
+        target["api_token"] = api_token.strip()
+    if default_model is not None:
+        target["default_model"] = default_model.strip()
+
+    _save_workers(workers)
+    return {
+        "id": target["id"],
+        "name": target["name"],
+        "server_type": target["server_type"],
+        "url": target["url"],
+        "default_model": target.get("default_model", ""),
+        "has_token": bool(target.get("api_token")),
+    }
+
+
+def test_worker_connection(worker_id: str, timeout: float = 4.0) -> Dict[str, Any]:
+    """Ping/TCP-check + authenticated HTTP status check with clear diagnostics (firewall vs token vs offline)."""
+    import socket
+    from urllib.parse import urlparse
+
+    worker = _get_worker(worker_id)
+    url = worker["url"].rstrip("/")
+    parsed = urlparse(url)
+    host = parsed.hostname or ""
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+
+    t0 = time.perf_counter()
+    tcp_ok = False
+    tcp_err = ""
+    if host:
+        try:
+            with socket.create_connection((host, port), timeout=min(3.0, timeout)):
+                tcp_ok = True
+        except Exception as exc:
+            tcp_err = str(exc)
+
+    res = probe_worker(worker, timeout=timeout)
+    latency_ms = round((time.perf_counter() - t0) * 1000, 1)
+
+    if res.get("online"):
+        gpu_txt = res.get("gpu_name") or ""
+        vram_txt = f" ({res['vram_total_gb']} GB VRAM)" if res.get("vram_total_gb") else ""
+        msg = f"Verbunden in {latency_ms} ms" + (f" · {gpu_txt}{vram_txt}" if gpu_txt else "")
+    elif not tcp_ok:
+        msg = (
+            f"Port {host}:{port} nicht erreichbar (Timeout/Verweigert: {tcp_err or 'keine Antwort'}). "
+            f"Prüfe auf dem Ziel-PC: 1) Läuft KI GPU-Node? 2) Steht das WLAN/LAN auf 'Privates Netzwerk'? "
+            f"3) Ist Port {port} in der Windows-Firewall freigegeben?"
+        )
+    elif res.get("error") == "HTTP 403":
+        msg = f"Port {host}:{port} ist erreichbar ({latency_ms} ms), aber der Worker-Token wurde abgelehnt (HTTP 403). Bitte Token prüfen!"
+    else:
+        msg = f"Port {host}:{port} erreichbar, aber Statusabfrage fehlgeschlagen: {res.get('error') or 'Unbekannter Fehler'}"
+
+    return {
+        "ok": bool(res.get("online")),
+        "id": worker_id,
+        "name": worker["name"],
+        "url": url,
+        "tcp_reachable": tcp_ok,
+        "latency_ms": latency_ms,
+        "online": bool(res.get("online")),
+        "gpu_name": res.get("gpu_name", ""),
+        "vram_total_gb": res.get("vram_total_gb", 0.0),
+        "error": res.get("error"),
+        "message": msg,
+    }
+
+
 def delete_worker(worker_id: str) -> Dict[str, Any]:
     workers = list_registered_workers()
     kept = [w for w in workers if w["id"] != worker_id]
@@ -192,7 +293,11 @@ def probe_worker(worker: Dict[str, Any], timeout: float = 3.5) -> Dict[str, Any]
             data = r.json()
             base["online"] = True
             base["hostname"] = data.get("hostname", "")
-            base["gpu"] = data.get("gpu")
+            gpu_info = data.get("gpu") or {}
+            base["gpu"] = gpu_info
+            base["gpu_name"] = gpu_info.get("name") or ""
+            vram_mb = gpu_info.get("vram_total_mb") or 0
+            base["vram_total_gb"] = round(float(vram_mb) / 1024.0, 1) if vram_mb else 0.0
             base["training"] = data.get("training")
             base["active_jobs"] = data.get("active_jobs", [])
             return base
@@ -806,3 +911,169 @@ def merge_cluster_shards(
         json.dumps(merged_meta, indent=2, ensure_ascii=False), encoding="utf-8"
     )
     return {"ok": True, "adapter_name": safe_out, "path": str(out_dir), "merged_shards": [d.name for d in local_dirs]}
+
+
+def start_remote_vlm_training(worker_id: str, params: Dict[str, Any]) -> Dict[str, Any]:
+    """Bundle annotated VLM images + JSONL, upload to remote KI GPU-Node, and start VLM QLoRA training."""
+    from .vlm_service import list_vlm_annotations
+
+    worker = _get_worker(worker_id)
+    probed = probe_worker(worker)
+    compat = evaluate_node_compatibility(
+        worker["name"],
+        bool(probed.get("online")),
+        probed.get("gpu"),
+        str((probed.get("training") or {}).get("status") or "idle"),
+        params,
+    )
+    if not compat["compatible"]:
+        raise ValueError(f"Server '{worker['name']}' nicht geeignet: {compat['reason']}")
+
+    use_case_id = str(params.get("use_case_id") or "")
+    rows = [
+        r
+        for r in list_vlm_annotations(use_case_id)
+        if r.get("image") and Path(r["image"]).exists() and r.get("assistant")
+    ]
+    if not rows:
+        raise ValueError(
+            f"Keine gültigen annotierten Bilder für '{use_case_id}' gefunden. "
+            "Bitte zuerst Fotos beschriften und speichern."
+        )
+
+    bundle_id = re.sub(r"[^a-zA-Z0-9_\-]", "_", f"{use_case_id}_{int(time.time())}").strip("_-") or "vlm_bundle"
+    buf = io.BytesIO()
+    rewritten_lines: List[str] = []
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for idx, row in enumerate(rows, start=1):
+            src = Path(row["image"])
+            safe_img_name = re.sub(r"[^a-zA-Z0-9_\-\.]", "_", src.name)
+            rel_path = f"images/{idx:04d}_{safe_img_name}"
+            zf.write(src, arcname=rel_path)
+            copy_row = dict(row)
+            copy_row["image"] = rel_path
+            rewritten_lines.append(json.dumps(copy_row, ensure_ascii=False))
+        zf.writestr("annotations.jsonl", "\n".join(rewritten_lines) + "\n")
+
+    hdrs = _headers(worker)
+    buf.seek(0)
+    up = requests.post(
+        f"{worker['url']}/api/worker/upload-vlm-bundle",
+        headers=hdrs,
+        files={"file": (f"{bundle_id}.zip", buf, "application/zip")},
+        timeout=600,
+    )
+    if up.status_code == 403:
+        raise PermissionError(
+            f"Zugriff auf '{worker['name']}' verweigert (403). Bitte Worker-Token prüfen."
+        )
+    if up.status_code == 404:
+        raise RuntimeError(
+            f"Der GPU-Server '{worker['name']}' unterstützt noch kein Remote-VLM-Training. Bitte KI GPU-Node aktualisieren."
+        )
+    if not up.ok:
+        detail = up.text
+        try:
+            detail = up.json().get("detail", up.text)
+        except Exception:
+            pass
+        raise RuntimeError(f"VLM-Foto-Upload zu '{worker['name']}' fehlgeschlagen: {detail}")
+
+    remote_payload = {
+        "bundle_id": bundle_id,
+        "use_case_id": use_case_id,
+        "model_id": params.get("model_id", "google/gemma-4-E2B-it"),
+        "adapter_name": params.get("adapter_name", "vlm_adapter_v1"),
+        "quantization": params.get("quantization", "4bit_nf4"),
+        "epochs": int(params.get("epochs", 3)),
+        "grad_accum": int(params.get("grad_accum", 4)),
+        "learning_rate": float(params.get("learning_rate", 1.5e-4)),
+        "lora_r": int(params.get("lora_r", 16)),
+        "lora_alpha": int(params.get("lora_alpha", 32)),
+        "max_image_size": int(params.get("max_image_size", 512)),
+    }
+    if bool(params.get("forward_hf_token", False)):
+        tok = ""
+        try:
+            from huggingface_hub import get_token
+
+            tok = (get_token() or "").strip()
+        except Exception:
+            tok = ""
+        if not tok:
+            tok = (os.environ.get("HF_TOKEN") or "").strip()
+        if tok:
+            remote_payload["hf_token"] = tok
+
+    res = requests.post(
+        f"{worker['url']}/api/vlm/train/start",
+        headers=hdrs,
+        json=remote_payload,
+        timeout=30,
+    )
+    if not res.ok:
+        detail = res.text
+        try:
+            detail = res.json().get("detail", res.text)
+        except Exception:
+            pass
+        raise RuntimeError(f"Remote-VLM-Trainingsstart auf '{worker['name']}' fehlgeschlagen: {detail}")
+    return {"ok": True, "worker_id": worker_id, "worker_name": worker["name"], "status": res.json()}
+
+
+def get_remote_vlm_status(worker_id: str) -> Dict[str, Any]:
+    worker = _get_worker(worker_id)
+    r = requests.get(f"{worker['url']}/api/vlm/train/status", headers=_headers(worker), timeout=8)
+    if not r.ok:
+        raise RuntimeError(f"Remote-VLM-Status fehlgeschlagen (HTTP {r.status_code})")
+    data = r.json()
+    data["worker_id"] = worker_id
+    data["worker_name"] = worker["name"]
+    return data
+
+
+def stop_remote_vlm_training(worker_id: str) -> Dict[str, Any]:
+    worker = _get_worker(worker_id)
+    r = requests.post(f"{worker['url']}/api/vlm/train/stop", headers=_headers(worker), timeout=15)
+    if not r.ok:
+        raise RuntimeError(f"Remote-VLM-Stopp fehlgeschlagen (HTTP {r.status_code})")
+    return r.json()
+
+
+def pull_remote_vlm_adapter(worker_id: str, adapter_name: str) -> Dict[str, Any]:
+    """Download a finished VLM LoRA adapter ZIP from a remote GPU worker into local VLM_ADAPTERS_DIR."""
+    from .vlm_service import VLM_ADAPTERS_DIR
+
+    worker = _get_worker(worker_id)
+    safe = re.sub(r"[^a-zA-Z0-9_\-\.]", "_", Path(adapter_name).name).strip("._-")
+    if not safe:
+        raise ValueError("Ungültiger VLM-Adapter-Name.")
+
+    r = requests.get(
+        f"{worker['url']}/api/worker/vlm-adapters/{safe}/download",
+        headers=_headers(worker),
+        stream=True,
+        timeout=300,
+    )
+    if r.status_code == 404:
+        raise FileNotFoundError(f"VLM-Adapter '{safe}' wurde auf '{worker['name']}' nicht gefunden.")
+    if not r.ok:
+        raise RuntimeError(f"VLM-Adapter-Download von '{worker['name']}' fehlgeschlagen (HTTP {r.status_code}).")
+
+    target_dir = (VLM_ADAPTERS_DIR / safe).resolve()
+    if target_dir.parent != VLM_ADAPTERS_DIR.resolve():
+        raise ValueError("Ungültiger Zielpfad.")
+    target_dir.mkdir(parents=True, exist_ok=True)
+
+    with tempfile.TemporaryFile() as tmp:
+        for chunk in r.iter_content(chunk_size=1024 * 256):
+            if chunk:
+                tmp.write(chunk)
+        tmp.seek(0)
+        with zipfile.ZipFile(tmp, "r") as zf:
+            for member in zf.namelist():
+                if member.startswith("/") or ".." in Path(member).parts:
+                    continue
+                zf.extract(member, target_dir)
+
+    return {"ok": True, "adapter_name": safe, "path": str(target_dir), "source_worker": worker["name"]}

@@ -14,6 +14,7 @@ interface I18nCtx {
   lang: LocaleCode;
   available: { code: string; name: string }[];
   setLang: (code: LocaleCode) => void;
+  reloadLocales: () => Promise<void>;
   t: (path: string, fallback?: string) => string;
   tList: (path: string) => string[];
   tr: (de: string, en: string) => string;
@@ -36,6 +37,7 @@ const Ctx = createContext<I18nCtx>({
     { code: "en", name: "English" },
   ],
   setLang: () => {},
+  reloadLocales: async () => {},
   t: (p, fb) => fb || p,
   tList: () => [],
   tr: (de) => de,
@@ -70,16 +72,22 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setDict(BUILTIN_FALLBACKS[code] || BUILTIN_FALLBACKS.de);
   }, []);
 
-  useEffect(() => {
-    fetch("/api/locales", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (data?.locales && Array.isArray(data.locales) && data.locales.length > 0) {
-          setAvailable(data.locales);
-        }
-      })
-      .catch(() => {});
+  const reloadLocales = useCallback(async () => {
+    try {
+      const r = await fetch("/api/locales", { cache: "no-store" });
+      if (!r.ok) return;
+      const data = await r.json();
+      if (data?.locales && Array.isArray(data.locales) && data.locales.length > 0) {
+        setAvailable(data.locales);
+      }
+    } catch {
+      // ignore
+    }
   }, []);
+
+  useEffect(() => {
+    reloadLocales();
+  }, [reloadLocales]);
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -109,12 +117,23 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const tr = useCallback(
-    (de: string, en: string): string => (lang.toLowerCase().startsWith("en") ? en : de),
-    [lang]
+    (de: string, en: string): string => {
+      const stringsMap = dict?.strings;
+      if (stringsMap && typeof stringsMap === "object") {
+        const map = stringsMap as Record<string, unknown>;
+        const byDe = map[de];
+        if (typeof byDe === "string" && byDe.length > 0) return byDe;
+        const byEn = map[en];
+        if (typeof byEn === "string" && byEn.length > 0) return byEn;
+      }
+      if (lang.toLowerCase().startsWith("de")) return de;
+      return en;
+    },
+    [dict, lang]
   );
 
   return (
-    <Ctx.Provider value={{ lang, available, setLang, t, tList, tr }}>
+    <Ctx.Provider value={{ lang, available, setLang, reloadLocales, t, tList, tr }}>
       {children}
     </Ctx.Provider>
   );

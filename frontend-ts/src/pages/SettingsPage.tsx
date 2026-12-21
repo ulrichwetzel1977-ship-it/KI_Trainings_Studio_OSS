@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import {
   CheckCircle2,
+  Download,
   FolderOpen,
   Play,
   Plus,
@@ -20,6 +21,7 @@ import type {
 } from "../api/types";
 import { useToast } from "../components/ToastProvider";
 import { PageHelpButton } from "../components/HelpSystem";
+import type { AssistantSettings, AssistantStatus } from "../components/KiChatAssistant";
 import { useI18n } from "../i18n/I18nProvider";
 
 interface DiagnosticsData {
@@ -57,7 +59,7 @@ export const SettingsPage: React.FC<{
   gpu?: GpuStatus;
 }> = ({ systemInfo }) => {
   const { notify } = useToast();
-  const { t, tr } = useI18n();
+  const { t, tr, lang, available, setLang, reloadLocales } = useI18n();
 
   // Compute / Controller Mode
   const [workers, setWorkers] = useState<WorkerNode[]>([]);
@@ -82,9 +84,18 @@ export const SettingsPage: React.FC<{
   const [installHfStack, setInstallHfStack] = useState(false);
   const [installGguf, setInstallGguf] = useState(false);
 
-  // Diagnostics, Setup Protocol Terminal & Updates
+  // Diagnostics & Setup Protocol Terminal
   const [diag, setDiag] = useState<DiagnosticsData | null>(null);
   const [setupSt, setSetupSt] = useState<SetupRunStatus | null>(null);
+  const [assistantSt, setAssistantSt] = useState<AssistantStatus | null>(null);
+  const [assistantCfg, setAssistantCfg] = useState<AssistantSettings>({
+    enabled: true,
+    language: "auto",
+    theme: "dark",
+    position: "bottom-right",
+    show_in_all_areas: true,
+    disable_local_llm_during_local_training: true,
+  });
   const [checking, setChecking] = useState(false);
 
   // Add Worker form
@@ -93,16 +104,29 @@ export const SettingsPage: React.FC<{
   const [newType, setNewType] = useState("studio_gpu");
   const [newToken, setNewToken] = useState("");
 
+  // Edit & Ping/Test state for existing workers
+  const [editingWorkerId, setEditingWorkerId] = useState<string | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editUrl, setEditUrl] = useState("");
+  const [editType, setEditType] = useState("studio_gpu");
+  const [editToken, setEditToken] = useState("");
+  const [testingWorkerId, setTestingWorkerId] = useState<string | null>(null);
+  const [workerTestResults, setWorkerTestResults] = useState<
+    Record<string, { ok: boolean; message: string; latency_ms?: number }>
+  >({});
+
   const loadAll = async (populatePaths = true) => {
     setChecking(true);
     try {
-      const [wRes, cRes, dRes, sRes] = await Promise.all([
-        apiFetch<{ workers: WorkerNode[] }>("/api/workers").catch(() => ({ workers: [] })),
+      const [wRes, cRes, dRes, sRes, aRes] = await Promise.all([
+        apiFetch<WorkerNode[] | { workers: WorkerNode[] }>("/api/workers").catch(() => []),
         apiFetch<ComputeSettings>("/api/settings/compute").catch(() => null),
         apiFetch<DiagnosticsData>("/api/settings/diagnostics").catch(() => null),
         apiFetch<SetupRunStatus>("/api/settings/setup-status").catch(() => null),
+        apiFetch<AssistantStatus>("/api/assistant/status").catch(() => null),
       ]);
-      setWorkers(wRes.workers || []);
+      const workerList = Array.isArray(wRes) ? wRes : (wRes?.workers || []);
+      setWorkers(workerList);
       if (cRes) setCompute(cRes);
       if (dRes) {
         setDiag(dRes);
@@ -117,6 +141,10 @@ export const SettingsPage: React.FC<{
         }
       }
       if (sRes) setSetupSt(sRes);
+      if (aRes) {
+        setAssistantSt(aRes);
+        if (aRes.settings) setAssistantCfg(aRes.settings);
+      }
     } finally {
       setChecking(false);
     }
@@ -199,6 +227,26 @@ export const SettingsPage: React.FC<{
     }
   };
 
+  const saveAssistantSettings = async () => {
+    try {
+      const res = await apiFetch<{ status?: AssistantStatus }>("/api/assistant/settings", {
+        method: "POST",
+        body: JSON.stringify(assistantCfg),
+      });
+      if (res.status) setAssistantSt(res.status);
+      window.dispatchEvent(new CustomEvent("kichat:settings-changed"));
+      notify(
+        tr(
+          "KI-Chat-Assistent gespeichert – gilt ab sofort in allen Bereichen!",
+          "AI Chat Assistant saved – active across all areas!"
+        ),
+        "success"
+      );
+    } catch (e) {
+      notify(String(e), "error");
+    }
+  };
+
   const addWorker = async () => {
     if (!newName.trim() || !newUrl.trim()) {
       notify(tr("Bitte Name und URL angeben.", "Please enter name and URL."), "error");
@@ -220,6 +268,58 @@ export const SettingsPage: React.FC<{
       loadAll(false);
     } catch (e) {
       notify(String(e), "error");
+    }
+  };
+
+  const startEditWorker = (w: WorkerNode) => {
+    setEditingWorkerId(w.id);
+    setEditName(w.name);
+    setEditUrl(w.url);
+    setEditType(w.server_type || "studio_gpu");
+    setEditToken("");
+  };
+
+  const saveEditWorker = async () => {
+    if (!editingWorkerId) return;
+    if (!editName.trim() || !editUrl.trim()) {
+      notify(tr("Bitte Name und URL angeben.", "Please enter name and URL."), "error");
+      return;
+    }
+    try {
+      await apiFetch(`/api/workers/${encodeURIComponent(editingWorkerId)}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          name: editName.trim(),
+          url: editUrl.trim(),
+          server_type: editType,
+          api_token: editToken.trim(),
+        }),
+      });
+      setEditingWorkerId(null);
+      setEditToken("");
+      notify(tr("Server aktualisiert!", "Server updated!"), "success");
+      loadAll(false);
+    } catch (e) {
+      notify(String(e), "error");
+    }
+  };
+
+  const testWorker = async (w: WorkerNode) => {
+    setTestingWorkerId(w.id);
+    try {
+      const res = await apiFetch<{ ok: boolean; message: string; latency_ms?: number }>(
+        `/api/workers/${encodeURIComponent(w.id)}/test`,
+        { method: "POST" }
+      );
+      setWorkerTestResults((prev) => ({ ...prev, [w.id]: res }));
+      notify(res.message, res.ok ? "success" : "error");
+      loadAll(false);
+    } catch (e) {
+      const msg = String(e);
+      setWorkerTestResults((prev) => ({ ...prev, [w.id]: { ok: false, message: msg } }));
+      notify(msg, "error");
+    } finally {
+      setTestingWorkerId(null);
     }
   };
 
@@ -568,31 +668,308 @@ export const SettingsPage: React.FC<{
             </div>
             {workers.length > 0 ? (
               <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                {workers.map((w) => (
-                  <div key={w.id} className="entry-card">
-                    <div className="row" style={{ justifyContent: "space-between" }}>
-                      <div className="row" style={{ gap: 8 }}>
-                        <span className={`dot ${w.online ? "" : "off"}`} />
-                        <strong>{w.name}</strong>
-                        <span className="badge">{w.server_type}</span>
-                      </div>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-danger"
-                        onClick={() => deleteWorker(w.id)}
-                      >
-                        <Trash2 size={13} />
-                      </button>
+                {workers.map((w) => {
+                  const isEditing = editingWorkerId === w.id;
+                  const tRes = workerTestResults[w.id];
+                  return (
+                    <div key={w.id} className="entry-card">
+                      {isEditing ? (
+                        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                          <div className="row">
+                            <input
+                              type="text"
+                              className="grow"
+                              value={editName}
+                              onChange={(e) => setEditName(e.target.value)}
+                              placeholder={tr("Name", "Name")}
+                            />
+                            <select
+                              value={editType}
+                              onChange={(e) => setEditType(e.target.value)}
+                              style={{ width: 170 }}
+                            >
+                              <option value="studio_gpu">KI GPU-Node</option>
+                              <option value="ollama">Ollama</option>
+                              <option value="lm_studio">LM Studio</option>
+                              <option value="openai">OpenAI API</option>
+                              <option value="anthropic">Anthropic API</option>
+                              <option value="gemini">Gemini API</option>
+                            </select>
+                          </div>
+                          <div className="row">
+                            <input
+                              type="text"
+                              className="grow"
+                              value={editUrl}
+                              onChange={(e) => setEditUrl(e.target.value)}
+                              placeholder="http://192.168.178.69:8100"
+                            />
+                            <input
+                              type="password"
+                              style={{ width: 190 }}
+                              value={editToken}
+                              onChange={(e) => setEditToken(e.target.value)}
+                              placeholder={tr("Neuer Token (leer = behalten)", "New token (empty = keep)")}
+                            />
+                          </div>
+                          <div className="row">
+                            <button type="button" className="btn btn-primary btn-sm" onClick={saveEditWorker}>
+                              <Save size={12} /> {tr("Speichern", "Save")}
+                            </button>
+                            <button type="button" className="btn btn-sm" onClick={() => setEditingWorkerId(null)}>
+                              {tr("Abbrechen", "Cancel")}
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="row" style={{ justifyContent: "space-between" }}>
+                            <div className="row" style={{ gap: 8 }}>
+                              <span className={`dot ${w.online ? "" : "off"}`} />
+                              <strong>{w.name}</strong>
+                              <span className="badge">{w.server_type}</span>
+                            </div>
+                            <div className="row" style={{ gap: 4 }}>
+                              <button
+                                type="button"
+                                className="btn btn-sm"
+                                disabled={testingWorkerId === w.id}
+                                onClick={() => testWorker(w)}
+                                title={tr("Verbindung & Token live testen (Ping)", "Live test connection & token (Ping)")}
+                              >
+                                📡 {testingWorkerId === w.id ? "..." : tr("Testen", "Test")}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-sm"
+                                onClick={() => startEditWorker(w)}
+                                title={tr("Server bearbeiten", "Edit server")}
+                              >
+                                ✏️
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-danger"
+                                onClick={() => deleteWorker(w.id)}
+                                title={tr("Server entfernen", "Remove server")}
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            </div>
+                          </div>
+                          <div className="muted">
+                            {w.url}
+                            {w.gpu_name ? ` · ${w.gpu_name}` : ""}
+                            {w.vram_total_gb ? ` (${w.vram_total_gb.toFixed(1)} GB VRAM)` : ""}
+                            {!w.online && (w as unknown as { error?: string }).error
+                              ? ` · ⚠️ ${(w as unknown as { error?: string }).error}`
+                              : ""}
+                          </div>
+                          {tRes ? (
+                            <div
+                              style={{
+                                marginTop: 4,
+                                fontSize: 11.5,
+                                color: tRes.ok ? "#86efac" : "#fca5a5",
+                              }}
+                            >
+                              {tRes.ok ? "✅" : "❌"} {tRes.message}
+                            </div>
+                          ) : null}
+                        </>
+                      )}
                     </div>
-                    <div className="muted">
-                      {w.url}
-                      {w.gpu_name ? ` · ${w.gpu_name}` : ""}
-                      {w.vram_total_gb ? ` (${w.vram_total_gb.toFixed(1)} GB VRAM)` : ""}
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             ) : null}
+          </div>
+
+          {/* KI-Chat-Assistent (ki-chat-kit) */}
+          <div className="card">
+            <div className="card-header">
+              <div>
+                <h3>
+                  {tr("🤖 KI-Chat-Assistent (ki-chat-kit", "🤖 AI Chat Assistant (ki-chat-kit")}
+                  {assistantSt?.kit_version ? ` v${assistantSt.kit_version}` : ""})
+                </h3>
+                <div className="muted">
+                  {tr(
+                    "Anbieter, Modellkatalog, eigene Verbindungen & Verbindungstest werden direkt im KI-Chat (⚙️ Einstellungen) verwaltet.",
+                    "Providers, model catalog, custom connections & connection tests are managed directly inside the AI Chat (⚙️ Settings)."
+                  )}
+                </div>
+              </div>
+              <span
+                className={`badge ${
+                  !assistantCfg.enabled
+                    ? ""
+                    : assistantSt?.blocked_by_local_training
+                      ? "amber"
+                      : assistantSt?.running
+                        ? "green"
+                        : ""
+                }`}
+              >
+                {!assistantCfg.enabled
+                  ? tr("AUS", "OFF")
+                  : assistantSt?.blocked_by_local_training
+                    ? tr("PAUSIERT (VRAM)", "PAUSED (VRAM)")
+                    : assistantSt?.running
+                      ? "ONLINE"
+                      : tr("BEREIT", "READY")}
+              </span>
+            </div>
+
+            {assistantSt?.blocked_by_local_training ? (
+              <div
+                style={{
+                  padding: "8px 12px",
+                  borderRadius: 8,
+                  background: "rgba(245, 158, 11, 0.12)",
+                  border: "1px solid rgba(245, 158, 11, 0.4)",
+                  color: "#fde68a",
+                  fontSize: 12,
+                }}
+              >
+                {assistantSt.block_reason}
+              </div>
+            ) : null}
+
+            <div className="grid-2">
+              <div className="field">
+                <label>{tr("Aktiver Anbieter & Modell (aus KI-Chat-Kit)", "Active Provider & Model (from KI-Chat-Kit)")}</label>
+                <div
+                  style={{
+                    padding: "8px 10px",
+                    borderRadius: 8,
+                    border: "1px solid var(--border)",
+                    background: "var(--bg-input)",
+                    fontSize: 12.5,
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: 8,
+                  }}
+                >
+                  <span>
+                    <strong>{assistantSt?.effective_provider_label || assistantSt?.effective_provider || "Ollama"}</strong>
+                    {assistantSt?.effective_model ? ` · ${assistantSt.effective_model}` : ""}
+                  </span>
+                  <span className="muted" style={{ fontSize: 11 }}>
+                    {assistantSt?.is_local_llm ? tr("Lokal (VRAM)", "Local (VRAM)") : "API / CLI"}
+                  </span>
+                </div>
+              </div>
+              <div className="field">
+                <label>{tr("Position im Studio", "Popup Position")}</label>
+                <select
+                  value={assistantCfg.position}
+                  onChange={(e) =>
+                    setAssistantCfg({
+                      ...assistantCfg,
+                      position: e.target.value === "bottom-left" ? "bottom-left" : "bottom-right",
+                    })
+                  }
+                >
+                  <option value="bottom-right">{tr("Unten rechts (Standard)", "Bottom right (Default)")}</option>
+                  <option value="bottom-left">{tr("Unten links", "Bottom left")}</option>
+                </select>
+              </div>
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={assistantCfg.enabled}
+                  onChange={(e) => setAssistantCfg({ ...assistantCfg, enabled: e.target.checked })}
+                />
+                <span>{tr("KI-Chat-Assistent aktivieren", "Enable AI Chat Assistant")}</span>
+              </label>
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={assistantCfg.show_in_all_areas}
+                  onChange={(e) => setAssistantCfg({ ...assistantCfg, show_in_all_areas: e.target.checked })}
+                />
+                <span>
+                  {tr(
+                    "In allen Studio-Bereichen anzeigen (sonst nur im Training & Einstellungen)",
+                    "Show in all studio areas (otherwise only in Training & Settings)"
+                  )}
+                </span>
+              </label>
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={assistantCfg.disable_local_llm_during_local_training}
+                  onChange={(e) =>
+                    setAssistantCfg({
+                      ...assistantCfg,
+                      disable_local_llm_during_local_training: e.target.checked,
+                    })
+                  }
+                />
+                <span>
+                  {tr(
+                    "Lokale Modelle (Ollama / LM Studio) bei lokalem Training automatisch deaktivieren (VRAM-Schutz · bei Remote-Nodes aktiv lassen)",
+                    "Automatically disable local models (Ollama / LM Studio) during local training (VRAM protection · stays active on remote nodes)"
+                  )}
+                </span>
+              </label>
+            </div>
+
+            <div className="row">
+              <button type="button" className="btn btn-primary btn-sm" onClick={saveAssistantSettings}>
+                <Save size={13} /> {tr("Studio-Einstellungen speichern", "Save Studio Settings")}
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={!assistantSt?.active_for_ui}
+                onClick={() => window.dispatchEvent(new CustomEvent("kichat:open"))}
+              >
+                🤖 {tr("KI-Chat öffnen (Anbieter & Modelle)", "Open AI Chat (Providers & Models)")}
+              </button>
+            </div>
+          </div>
+
+          {/* Erweiterbare Sprachdateien (locales/*.json) */}
+          <div className="card">
+            <div className="card-header">
+              <div>
+                <h3>{tr("🌐 Mehrsprachigkeit (eigene Sprachdateien)", "🌐 Languages (Custom Locale Files)")}</h3>
+                <div className="muted">
+                  {tr(
+                    "Lege beliebige neue Sprachen als locales/<code>.json (Vorlage: locales/_template.json) ab – sofort ohne Neukompilierung verfügbar.",
+                    "Drop any new language file into locales/<code>.json (template: locales/_template.json) – available immediately without rebuilding."
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={async () => {
+                  await reloadLocales();
+                  notify(tr("Sprachdateien neu eingelesen!", "Locale files reloaded!"), "success");
+                }}
+              >
+                <RefreshCw size={13} /> {tr("Neu einlesen", "Reload")}
+              </button>
+            </div>
+            <div className="chip-grid">
+              {available.map((loc) => (
+                <button
+                  key={loc.code}
+                  type="button"
+                  className={`btn btn-sm ${lang === loc.code ? "btn-primary" : ""}`}
+                  onClick={() => setLang(loc.code)}
+                >
+                  {loc.code.toUpperCase()} · {loc.name}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       </div>

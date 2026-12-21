@@ -9,13 +9,13 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from PIL import Image
+from PIL import Image, ImageOps
 
 from .config import VLM_ADAPTERS_DIR, VLM_DATASETS_DIR
 from .device_utils import build_model_load_kwargs, detect_accelerator
 from .gpu_monitor import free_cuda_memory
 
-IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
+IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}
 
 
 def _safe_name(name: str) -> str:
@@ -59,26 +59,81 @@ def save_vlm_annotation(
     user_prompt: str,
     assistant: str,
     system_prompt: str = "",
+    case_id: str = "",
+    case_title: str = "",
+    structured_fields: Optional[Dict[str, str]] = None,
+    source_report: str = "",
 ) -> Dict[str, Any]:
     norm_img = str(Path(image_path).resolve())
     rows = list_vlm_annotations(use_case_id)
-    entry = {
+    entry: Dict[str, Any] = {
         "image": norm_img,
         "system": system_prompt.strip(),
         "user": user_prompt.strip(),
         "assistant": assistant.strip(),
+        "case_id": (case_id or "").strip(),
+        "case_title": (case_title or "").strip(),
+        "structured_fields": structured_fields or {},
+        "source_report": (source_report or "").strip(),
         "updated": datetime.now().strftime("%Y-%m-%d %H:%M"),
     }
     updated = False
     for i, r in enumerate(rows):
-        if str(Path(r.get("image", "")).resolve()) == norm_img:
-            rows[i] = entry
-            updated = True
-            break
+        try:
+            if str(Path(r.get("image", "")).resolve()) == norm_img:
+                rows[i] = entry
+                updated = True
+                break
+        except Exception:
+            continue
     if not updated:
         rows.append(entry)
     _write_vlm_annotations(use_case_id, rows)
     return {"ok": True, "count": len(rows), "entry": entry}
+
+
+def list_vlm_cases(use_case_id: str) -> List[Dict[str, Any]]:
+    """Group all saved VLM annotations by damage case (e.g. 30-40 photos belonging to one report)."""
+    rows = list_vlm_annotations(use_case_id)
+    grouped: Dict[str, Dict[str, Any]] = {}
+    for r in rows:
+        cid = (r.get("case_id") or "").strip() or "_einzelfotos"
+        ctitle = (r.get("case_title") or "").strip() or (
+            "Einzelfotos (ohne Fall-Zuordnung)" if cid == "_einzelfotos" else cid
+        )
+        if cid not in grouped:
+            grouped[cid] = {
+                "case_id": cid,
+                "case_title": ctitle,
+                "source_report": r.get("source_report", ""),
+                "photo_count": 0,
+                "updated": r.get("updated", ""),
+                "photos": [],
+            }
+        g = grouped[cid]
+        g["photo_count"] += 1
+        if r.get("updated", "") > g["updated"]:
+            g["updated"] = r.get("updated", "")
+        if r.get("source_report") and not g["source_report"]:
+            g["source_report"] = r.get("source_report")
+        img_p = r.get("image", "")
+        g["photos"].append(
+            {
+                "path": img_p,
+                "name": Path(img_p).name if img_p else "",
+                "exists": bool(img_p and Path(img_p).exists()),
+                "annotated": bool(r.get("assistant")),
+                "user": r.get("user", ""),
+                "user_prompt": r.get("user", ""),
+                "assistant": r.get("assistant", ""),
+                "system": r.get("system", ""),
+                "case_id": r.get("case_id", ""),
+                "case_title": r.get("case_title", ""),
+                "structured_fields": r.get("structured_fields") or {},
+                "source_report": r.get("source_report", ""),
+            }
+        )
+    return sorted(grouped.values(), key=lambda x: x["updated"], reverse=True)
 
 
 def delete_vlm_annotation(use_case_id: str, image_path: str) -> Dict[str, Any]:
@@ -117,8 +172,13 @@ def scan_vlm_photos(folder_path: str, use_case_id: str) -> Dict[str, Any]:
                 "rel_path": str(p.relative_to(root)).replace("\\", "/"),
                 "annotated": bool(ann and ann.get("assistant")),
                 "user": ann.get("user", "") if ann else "",
+                "user_prompt": ann.get("user", "") if ann else "",
                 "assistant": ann.get("assistant", "") if ann else "",
                 "system": ann.get("system", "") if ann else "",
+                "case_id": ann.get("case_id", "") if ann else "",
+                "case_title": ann.get("case_title", "") if ann else "",
+                "structured_fields": (ann.get("structured_fields") or {}) if ann else {},
+                "source_report": ann.get("source_report", "") if ann else "",
             }
         )
 
@@ -130,6 +190,7 @@ def scan_vlm_photos(folder_path: str, use_case_id: str) -> Dict[str, Any]:
         "annotated_in_folder": annotated_count,
         "total_annotations": len(ann_map),
         "photos": photos,
+        "images": photos,
     }
 
 
@@ -180,6 +241,10 @@ def _load_vlm_model_and_processor(base_model: str, quantization: str = "4bit_nf4
 
 
 def _prepare_pil_image(img: Image.Image, max_side: int = 768) -> Image.Image:
+    try:
+        img = ImageOps.exif_transpose(img)
+    except Exception:
+        pass
     img = img.convert("RGB")
     w, h = img.size
     if max(w, h) > max_side:
@@ -292,6 +357,151 @@ class VlmInferenceService:
             tokenizer = getattr(self._processor, "tokenizer", self._processor)
             reply = tokenizer.decode(out[0][input_len:], skip_special_tokens=True).strip()
         return reply
+
+    def _generate_text_only(
+        self,
+        base_model: str,
+        messages: List[Dict[str, Any]],
+        adapter_path: Optional[str] = None,
+        max_new_tokens: int = 900,
+        temperature: float = 0.25,
+    ) -> str:
+        import torch
+
+        self._ensure_loaded(base_model, adapter_path)
+        with self._lock:
+            inputs = self._processor.apply_chat_template(
+                messages,
+                add_generation_prompt=True,
+                tokenize=True,
+                return_dict=True,
+                return_tensors="pt",
+            )
+            inputs = {
+                k: v.to(self._model.device) if hasattr(v, "to") else v
+                for k, v in inputs.items()
+            }
+            input_len = inputs["input_ids"].shape[-1]
+            do_sample = temperature > 0.01
+            gen_kwargs: Dict[str, Any] = {"max_new_tokens": max_new_tokens, "do_sample": do_sample}
+            if do_sample:
+                gen_kwargs["temperature"] = temperature
+                gen_kwargs["top_p"] = 0.9
+            with torch.no_grad():
+                out = self._model.generate(**inputs, **gen_kwargs)
+            tokenizer = getattr(self._processor, "tokenizer", self._processor)
+            return tokenizer.decode(out[0][input_len:], skip_special_tokens=True).strip()
+
+    def analyze_case_images(
+        self,
+        base_model: str,
+        images_with_names: List[tuple[str, Image.Image]],
+        prompt: str,
+        system_prompt: str = "",
+        adapter_path: Optional[str] = None,
+        consolidate: bool = True,
+        max_new_tokens: int = 600,
+        temperature: float = 0.25,
+    ) -> Dict[str, Any]:
+        """Analyze 1..40 damage photos sequentially (VRAM-safe) and optionally synthesize one consolidated expert report."""
+        per_photo: List[Dict[str, str]] = []
+        total = len(images_with_names)
+        for idx, (fname, img) in enumerate(images_with_names, start=1):
+            p_text = (
+                f"Foto {idx}/{total} ({fname}): {prompt.strip()}"
+                if total > 1
+                else prompt.strip()
+            )
+            ans = self.analyze_image(
+                base_model=base_model,
+                image=img,
+                prompt=p_text,
+                system_prompt=system_prompt,
+                adapter_path=adapter_path,
+                max_new_tokens=max_new_tokens,
+                temperature=temperature,
+            )
+            per_photo.append({"index": str(idx), "name": fname, "analysis": ans})
+
+        consolidated = ""
+        if consolidate and total > 1:
+            joined = "\n\n".join(
+                f"### Foto {p['index']}: {p['name']}\n{p['analysis']}" for p in per_photo
+            )
+            synth_msgs: List[Dict[str, Any]] = []
+            if system_prompt.strip():
+                synth_msgs.append(
+                    {"role": "system", "content": [{"type": "text", "text": system_prompt.strip()}]}
+                )
+            synth_msgs.append(
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": (
+                                f"Erstelle aus den folgenden {total} Einzel-Fotobefunden ein konsolidiertes, "
+                                f"widerspruchsfreies Gesamt-Schadensgutachten mit:\n"
+                                f"1. Betroffene Bauteile & Positionen (mit Foto-Nummern)\n"
+                                f"2. Schadensbilder & Indikatoren\n"
+                                f"3. Benötigte / ersetzte Teile (Stückliste)\n"
+                                f"4. Erforderliche / durchgeführte Arbeitsschritte\n"
+                                f"5. Gesamtbewertung & Kosteneinschätzung\n\n"
+                                f"{joined[:14000]}"
+                            ),
+                        }
+                    ],
+                }
+            )
+            consolidated = self._generate_text_only(
+                base_model=base_model,
+                messages=synth_msgs,
+                adapter_path=adapter_path,
+                max_new_tokens=1000,
+                temperature=temperature,
+            )
+
+        reply = consolidated if consolidated else (per_photo[0]["analysis"] if per_photo else "")
+        return {
+            "total_photos": total,
+            "per_photo": per_photo,
+            "consolidated_report": consolidated,
+            "reply": reply,
+        }
+
+    def followup_chat(
+        self,
+        base_model: str,
+        report_context: str,
+        history: List[Dict[str, str]],
+        question: str,
+        system_prompt: str = "",
+        adapter_path: Optional[str] = None,
+        max_new_tokens: int = 700,
+        temperature: float = 0.25,
+    ) -> str:
+        """Interactive follow-up Q&A on previously analyzed damage photos / consolidated report."""
+        msgs: List[Dict[str, Any]] = []
+        sys_txt = (
+            (system_prompt.strip() + "\n\n" if system_prompt.strip() else "")
+            + "Du beantwortest Rückfragen zu dem folgenden analysierten Schadensfall / Gutachten. "
+            + "Beziehe dich präzise auf die Foto-Befunde, Bauteile, Indikatoren, Teile und Arbeiten.\n\n"
+            + f"=== ANALYSE-KONTEXT ===\n{report_context[:12000]}"
+        )
+        msgs.append({"role": "system", "content": [{"type": "text", "text": sys_txt}]})
+        for turn in history[-8:]:
+            role = turn.get("role")
+            content = (turn.get("content") or "").strip()
+            if role in {"user", "assistant"} and content:
+                msgs.append({"role": role, "content": [{"type": "text", "text": content}]})
+        msgs.append({"role": "user", "content": [{"type": "text", "text": question.strip()}]})
+        return self._generate_text_only(
+            base_model=base_model,
+            messages=msgs,
+            adapter_path=adapter_path,
+            max_new_tokens=max_new_tokens,
+            temperature=temperature,
+        )
 
 
 class VlmTrainerService:

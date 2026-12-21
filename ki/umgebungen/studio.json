@@ -1,0 +1,32 @@
+{
+  "id": "ki-trainings-studio",
+  "name": {
+    "de": "KI Trainings-Studio Assistent",
+    "en": "AI Training Studio Assistant"
+  },
+  "description": {
+    "de": "Hilft bei Trainingseinstellungen, Modellen, Datensätzen, Bildtraining & Exporten in allen Bereichen des Studios.",
+    "en": "Assists with training settings, models, datasets, vision training & exports across all studio areas."
+  },
+  "hostTools": [
+    "studio_hardware_status",
+    "studio_training_status",
+    "studio_models_and_datasets",
+    "studio_explain_setting"
+  ],
+  "systemPrompt": "../prompts/{lang}/system.md",
+  "quickQuestions": {
+    "de": [
+      "Welche QLoRA-Einstellungen passen optimal zu meiner aktuellen GPU?",
+      "Erkläre mir LoRA Rank (r), Alpha, Lernrate und Gradient Accumulation.",
+      "Welche Modelle aus meinem Cache passen zu meinen Datensätzen?",
+      "Wie exportiere ich meinen LoRA-Adapter für Ollama (GGUF) oder Intel NPU (OpenVINO)?"
+    ],
+    "en": [
+      "Which QLoRA settings best fit my current GPU?",
+      "Explain LoRA Rank (r), Alpha, learning rate, and gradient accumulation.",
+      "Which models in my local cache fit my datasets?",
+      "How do I export my LoRA adapter for Ollama (GGUF) or Intel NPU (OpenVINO)?"
+    ]
+  }
+}

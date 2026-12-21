@@ -224,25 +224,40 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-        {/* Language Switcher (DE / EN / custom locales/*.json) */}
+        {/* Language Switcher (DE / EN / any custom locales/*.json) */}
         <div className="row" style={{ gap: 5, justifyContent: "space-between", padding: "2px 2px 4px" }}>
           <span className="muted" style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 11.5 }}>
             <Globe size={12} /> {t("common.language")}
           </span>
-          <div className="row" style={{ gap: 4 }}>
-            {available.map((loc) => (
-              <button
-                key={loc.code}
-                type="button"
-                className={`btn btn-sm ${lang === loc.code ? "btn-primary" : ""}`}
-                style={{ padding: "2px 8px", fontSize: 11 }}
-                onClick={() => setLang(loc.code)}
-                title={loc.name}
-              >
-                {loc.code.toUpperCase()}
-              </button>
-            ))}
-          </div>
+          {available.length <= 3 ? (
+            <div className="row" style={{ gap: 4 }}>
+              {available.map((loc) => (
+                <button
+                  key={loc.code}
+                  type="button"
+                  className={`btn btn-sm ${lang === loc.code ? "btn-primary" : ""}`}
+                  style={{ padding: "2px 8px", fontSize: 11 }}
+                  onClick={() => setLang(loc.code)}
+                  title={loc.name}
+                >
+                  {loc.code.toUpperCase()}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <select
+              value={lang}
+              onChange={(e) => setLang(e.target.value)}
+              style={{ width: "auto", minWidth: 96, padding: "2px 6px", fontSize: 11.5 }}
+              aria-label={t("common.language")}
+            >
+              {available.map((loc) => (
+                <option key={loc.code} value={loc.code}>
+                  {loc.code.toUpperCase()} · {loc.name}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
         <a
           href="/status"

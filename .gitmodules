@@ -1,0 +1,3 @@
+[submodule "libs/ki-chat-kit"]
+	path = libs/ki-chat-kit
+	url = https://github.com/ulrichwetzel1977-ship-it/ki-chat-kit.git

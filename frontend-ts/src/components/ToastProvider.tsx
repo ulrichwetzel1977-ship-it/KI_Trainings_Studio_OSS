@@ -34,7 +34,12 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({
       {children}
       <div className="toast-stack">
         {items.map((t) => (
-          <div key={t.id} className={`toast ${t.kind}`}>
+          <div
+            key={t.id}
+            className={`toast ${t.kind}`}
+            onClick={() => setItems((prev) => prev.filter((x) => x.id !== t.id))}
+            title="Zum Schließen klicken"
+          >
             {t.message}
           </div>
         ))}

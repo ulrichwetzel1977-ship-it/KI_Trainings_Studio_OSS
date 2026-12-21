@@ -10,6 +10,7 @@ import type {
   TrainingStatus,
 } from "./api/types";
 import { LiveBanner } from "./components/LiveBanner";
+import { KiChatAssistant } from "./components/KiChatAssistant";
 import { Sidebar } from "./components/Sidebar";
 import { ToastProvider } from "./components/ToastProvider";
 import { I18nProvider } from "./i18n/I18nProvider";
@@ -233,6 +234,7 @@ const Shell: React.FC = () => {
           </PageErrorBoundary>
         </div>
       </main>
+      <KiChatAssistant activeTab={activeTab} trainingActive={trainingActive} />
     </div>
   );
 };

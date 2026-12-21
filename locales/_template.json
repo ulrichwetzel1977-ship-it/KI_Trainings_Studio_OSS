@@ -1,0 +1,37 @@
+{
+  "lang": "fr",
+  "langName": "Français",
+  "_comment": "Kopiere diese Vorlage als locales/<sprachcode>.json (z. B. fr.json, es.json, it.json). Dateien, die mit '_' beginnen, werden automatisch ignoriert. Das Studio erkennt jede neue .json-Datei sofort ohne Neukompilierung.",
+  "nav": {
+    "sources": "Sources de connaissances",
+    "datasets": "Inspecteur de jeux de données",
+    "hub": "Hub de modèles",
+    "training": "Entraînement Text-LLM",
+    "chat": "Chat & Comparaison",
+    "vision": "Analyse d'images & Vision",
+    "settings": "Paramètres & Configuration",
+    "mobileStatus": "Statut mobile (/status)",
+    "controllerMode": "Mode contrôleur"
+  },
+  "common": {
+    "help": "Aide & Bonnes pratiques",
+    "refresh": "Actualiser",
+    "save": "Enregistrer",
+    "cancel": "Annuler",
+    "close": "Fermer",
+    "delete": "Supprimer",
+    "search": "Rechercher",
+    "start": "Démarrer",
+    "stop": "Arrêter",
+    "pause": "Pause",
+    "ready": "Prêt",
+    "language": "Langue"
+  },
+  "strings": {
+    "Konfiguration": "Configuration",
+    "Live-Fortschritt & Loss-Kurve": "Progression en direct & Courbe de perte",
+    "Gespeicherte LoRA-Adapter": "Adaptateurs LoRA enregistrés",
+    "Fertige Modell-Exporte (GGUF · Apple MLX · Intel NPU)": "Exports de modèles terminés (GGUF · Apple MLX · Intel NPU)",
+    "KI-Trainings-Assistent": "Assistant IA d'entraînement"
+  }
+}

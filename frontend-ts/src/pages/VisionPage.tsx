@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import {
   CheckCircle2,
+  Download,
   FileText,
   FolderOpen,
   Image as ImageIcon,
@@ -15,7 +16,7 @@ import {
   Upload,
 } from "lucide-react";
 import { apiFetch } from "../api/client";
-import type { SystemInfoResponse } from "../api/types";
+import type { SystemInfoResponse, WorkerNode } from "../api/types";
 import { HelpTip, PageHelpButton } from "../components/HelpSystem";
 import { useToast } from "../components/ToastProvider";
 import { useI18n } from "../i18n/I18nProvider";
@@ -33,12 +34,49 @@ interface UseCaseItem {
   examples_count?: number;
 }
 
+interface StructuredDamageFields {
+  location?: string;
+  damage_indicators?: string;
+  parts?: string;
+  work_done?: string;
+  cost_estimate?: string;
+}
+
 interface ScannedPhoto {
   path: string;
   name: string;
   annotated?: boolean;
+  user?: string;
   user_prompt?: string;
   assistant?: string;
+  case_id?: string;
+  case_title?: string;
+  structured_fields?: StructuredDamageFields;
+  source_report?: string;
+}
+
+interface VlmCaseItem {
+  case_id: string;
+  case_title: string;
+  source_report?: string;
+  photo_count: number;
+  updated?: string;
+  photos: ScannedPhoto[];
+}
+
+interface ReportImportStatus {
+  status: string;
+  case_id?: string;
+  total_pages?: number;
+  processed_items?: number;
+  total_items?: number;
+  vlm_examples_created?: number;
+  text_examples_created?: number;
+  extracted_photos?: number;
+  output_text_dataset?: string;
+  message?: string;
+  error?: string | null;
+  logs?: string[];
 }
 
 interface VlmAdapter {
@@ -52,8 +90,11 @@ interface VlmTrainStatus {
   status: string;
   current_step?: number;
   total_steps?: number;
+  current_epoch?: number;
+  total_epochs?: number;
   latest_loss?: number | null;
   message?: string;
+  error?: string | null;
   logs?: string[];
 }
 
@@ -86,7 +127,27 @@ export const VisionPage: React.FC<{ systemInfo?: SystemInfoResponse }> = ({
   const [selectedPhoto, setSelectedPhoto] = useState<ScannedPhoto | null>(null);
   const [userPrompt, setUserPrompt] = useState("");
   const [assistantText, setAssistantText] = useState("");
+  const [caseId, setCaseId] = useState("");
+  const [fldLocation, setFldLocation] = useState("");
+  const [fldIndicators, setFldIndicators] = useState("");
+  const [fldParts, setFldParts] = useState("");
+  const [fldWork, setFldWork] = useState("");
+  const [fldCost, setFldCost] = useState("");
+  const [cases, setCases] = useState<VlmCaseItem[]>([]);
   const [drafting, setDrafting] = useState(false);
+
+  // --- Bulk Report Import (100+ page PDF/DOCX/TXT/MD + 30-40 photos) ---
+  const [showReportImport, setShowReportImport] = useState(false);
+  const [impCaseTitle, setImpCaseTitle] = useState("");
+  const [impReportPath, setImpReportPath] = useState("");
+  const [impReportFile, setImpReportFile] = useState<File | null>(null);
+  const [impPhotoFolder, setImpPhotoFolder] = useState("");
+  const [impExtractImgs, setImpExtractImgs] = useState(true);
+  const [impAlsoTextDs, setImpAlsoTextDs] = useState(true);
+  const [impUseLlm, setImpUseLlm] = useState(false);
+  const [impLlmEndpoint, setImpLlmEndpoint] = useState("http://127.0.0.1:11434/v1");
+  const [impLlmModel, setImpLlmModel] = useState("qwen3:8b");
+  const [impStatus, setImpStatus] = useState<ReportImportStatus | null>(null);
 
   const vlmCatalog = systemInfo?.vlm_models || [
     { id: "google/gemma-4-E2B-it", label: tr("Gemma 4 E2B IT · Multimodal, schnell & 16 GB RAM/VRAM", "Gemma 4 E2B IT · Multimodal, fast & 16 GB RAM/VRAM") },
@@ -104,13 +165,23 @@ export const VisionPage: React.FC<{ systemInfo?: SystemInfoResponse }> = ({
   const [vlmLoraAlpha, setVlmLoraAlpha] = useState(32);
   const [vlmMaxImg, setVlmMaxImg] = useState(512);
   const [vlmStatus, setVlmStatus] = useState<VlmTrainStatus | null>(null);
+  const [gpuWorkers, setGpuWorkers] = useState<WorkerNode[]>([]);
+  const [vlmTarget, setVlmTarget] = useState<string>("local");
+  const [vlmForwardHfToken, setVlmForwardHfToken] = useState(false);
+  const [remoteVlmStatus, setRemoteVlmStatus] = useState<VlmTrainStatus | null>(null);
+  const [pullingVlmAdapter, setPullingVlmAdapter] = useState(false);
 
   const [vlmAdapters, setVlmAdapters] = useState<VlmAdapter[]>([]);
   const [testAdapterPath, setTestAdapterPath] = useState("");
-  const [testFile, setTestFile] = useState<File | null>(null);
+  const [testFiles, setTestFiles] = useState<File[]>([]);
+  const [testConsolidate, setTestConsolidate] = useState(true);
   const [testPrompt, setTestPrompt] = useState("");
   const [testResult, setTestResult] = useState("");
+  const [testPerPhoto, setTestPerPhoto] = useState<{ index: string; name: string; analysis: string }[]>([]);
   const [testing, setTesting] = useState(false);
+  const [followupHistory, setFollowupHistory] = useState<{ role: "user" | "assistant"; content: string }[]>([]);
+  const [followupInput, setFollowupInput] = useState("");
+  const [followupBusy, setFollowupBusy] = useState(false);
 
   // --- Classification State ---
   const [clsFolder, setClsFolder] = useState("");
@@ -159,24 +230,63 @@ export const VisionPage: React.FC<{ systemInfo?: SystemInfoResponse }> = ({
     }
   };
 
+  const loadCases = async (ucId?: string) => {
+    const target = ucId || selectedUcId || "bootsschaden_gutachter";
+    try {
+      const res = await apiFetch<{ cases?: VlmCaseItem[] }>(`/api/vlm/cases?use_case_id=${encodeURIComponent(target)}`);
+      setCases(Array.isArray(res.cases) ? res.cases : []);
+    } catch {
+      // ignore
+    }
+  };
+
+  const loadGpuWorkers = async () => {
+    try {
+      const res = await apiFetch<WorkerNode[] | { workers?: WorkerNode[] }>("/api/workers");
+      const raw = Array.isArray(res) ? res : res?.workers || [];
+      setGpuWorkers(raw.filter((w) => !w.server_type || w.server_type === "studio_gpu"));
+    } catch {
+      // ignore
+    }
+  };
+
   useEffect(() => {
     loadUseCases();
     loadVlmAdapters();
     loadClsModels();
+    loadCases();
+    loadGpuWorkers();
     const poll = () => {
       apiFetch<VlmTrainStatus>("/api/vlm/train/status").then(setVlmStatus).catch(() => {});
       apiFetch<VlmTrainStatus>("/api/vision/train/status").then(setClsStatus).catch(() => {});
+      apiFetch<ReportImportStatus>("/api/vlm/report-import/status").then(setImpStatus).catch(() => {});
     };
     poll();
     const t = window.setInterval(poll, 2500);
     return () => window.clearInterval(t);
   }, []);
 
+  useEffect(() => {
+    if (vlmTarget === "local") {
+      setRemoteVlmStatus(null);
+      return;
+    }
+    const pollRemote = () => {
+      apiFetch<VlmTrainStatus>(`/api/workers/${encodeURIComponent(vlmTarget)}/vlm/train/status`)
+        .then(setRemoteVlmStatus)
+        .catch(() => {});
+    };
+    pollRemote();
+    const t = window.setInterval(pollRemote, 2500);
+    return () => window.clearInterval(t);
+  }, [vlmTarget]);
+
   const currentUc = useCases.find((u) => u.id === selectedUcId);
   const effectiveVlmModel = vlmCustomModel.trim() || vlmModel;
 
   const handleSelectUc = (id: string) => {
     setSelectedUcId(id);
+    loadCases(id);
     const uc = useCases.find((u) => u.id === id);
     if (uc) {
       setUserPrompt(uc.default_prompt || "");
@@ -228,18 +338,19 @@ export const VisionPage: React.FC<{ systemInfo?: SystemInfoResponse }> = ({
   const handleScanPhotos = async () => {
     if (!photoFolder.trim()) return notify(tr("Bitte zuerst einen Foto-Ordner wählen.", "Please select a photo folder first."), "error");
     try {
-      const res = await apiFetch<{ images?: ScannedPhoto[] }>("/api/vlm/scan", {
+      const res = await apiFetch<{ photos?: ScannedPhoto[]; images?: ScannedPhoto[] }>("/api/vlm/scan", {
         method: "POST",
         body: JSON.stringify({
           folder_path: photoFolder.trim(),
           use_case_id: selectedUcId || "bootsschaden_gutachter",
         }),
       });
-      const list = res.images || [];
+      const list = res.photos || res.images || [];
       setPhotos(list);
       if (list.length > 0) {
         selectPhoto(list[0]);
       }
+      loadCases();
       notify(tr(`${list.length} Fotos geladen.`, `${list.length} photos loaded.`), "success");
     } catch (e) {
       notify(String(e), "error");
@@ -248,8 +359,73 @@ export const VisionPage: React.FC<{ systemInfo?: SystemInfoResponse }> = ({
 
   const selectPhoto = (p: ScannedPhoto) => {
     setSelectedPhoto(p);
-    setUserPrompt(p.user_prompt || currentUc?.default_prompt || "");
+    setUserPrompt(p.user || p.user_prompt || currentUc?.default_prompt || "");
     setAssistantText(p.assistant || "");
+    setCaseId(p.case_title || p.case_id || "");
+    const sf = p.structured_fields || {};
+    setFldLocation(sf.location || "");
+    setFldIndicators(sf.damage_indicators || "");
+    setFldParts(sf.parts || "");
+    setFldWork(sf.work_done || "");
+    setFldCost(sf.cost_estimate || "");
+  };
+
+  const applyStructuredFieldsToText = () => {
+    const blocks = [
+      `### 1. Betroffenes Bauteil & Position\n${fldLocation.trim() || "–"}`,
+      `### 2. Schadensbild & Indikatoren\n${fldIndicators.trim() || "–"}`,
+      `### 3. Betroffene / ersetzte Teile\n${fldParts.trim() || "–"}`,
+      `### 4. Durchgeführte / erforderliche Arbeiten\n${fldWork.trim() || "–"}`,
+      `### 5. Kosten & Bewertung\n${fldCost.trim() || "–"}`,
+    ];
+    setAssistantText(blocks.join("\n\n"));
+  };
+
+  const handleStartReportImport = async () => {
+    if (!impReportFile && !impReportPath.trim()) {
+      return notify(
+        tr("Bitte eine Gutachten-Datei (PDF/DOCX/TXT/MD) hochladen oder den Dateipfad angeben.", "Please upload a report file (PDF/DOCX/TXT/MD) or enter a file path."),
+        "error"
+      );
+    }
+    try {
+      const uc = selectedUcId || "bootsschaden_gutachter";
+      if (impReportFile) {
+        const fd = new FormData();
+        fd.append("file", impReportFile);
+        fd.append("use_case_id", uc);
+        fd.append("case_id", impCaseTitle.trim() || impReportFile.name.replace(/\.[^.]+$/, ""));
+        fd.append("case_title", impCaseTitle.trim() || impReportFile.name.replace(/\.[^.]+$/, ""));
+        fd.append("photo_folder", impPhotoFolder.trim() || photoFolder.trim());
+        fd.append("extract_embedded_images", String(impExtractImgs));
+        fd.append("also_create_text_dataset", String(impAlsoTextDs));
+        fd.append("use_llm_refine", String(impUseLlm));
+        fd.append("llm_endpoint", impLlmEndpoint.trim());
+        fd.append("llm_model", impLlmModel.trim());
+        fd.append("system_prompt", currentUc?.system_prompt || "");
+        await apiFetch("/api/vlm/report-import/upload", { method: "POST", body: fd });
+      } else {
+        await apiFetch("/api/vlm/report-import/start", {
+          method: "POST",
+          body: JSON.stringify({
+            use_case_id: uc,
+            case_id: impCaseTitle.trim(),
+            case_title: impCaseTitle.trim(),
+            report_path: impReportPath.trim(),
+            photo_folder: impPhotoFolder.trim() || photoFolder.trim(),
+            extract_embedded_images: impExtractImgs,
+            also_create_text_dataset: impAlsoTextDs,
+            use_llm_refine: impUseLlm,
+            llm_endpoint: impLlmEndpoint.trim(),
+            llm_model: impLlmModel.trim(),
+            system_prompt: currentUc?.system_prompt || "",
+          }),
+        });
+      }
+      notify(tr("Gutachten-Import gestartet – Live-Fortschritt siehe Protokoll unten!", "Report import started – see live log below!"), "success");
+    } catch (e) {
+      notify(String(e), "error");
+    }
   };
 
   const handleGenerateDraft = async () => {
@@ -277,9 +453,27 @@ export const VisionPage: React.FC<{ systemInfo?: SystemInfoResponse }> = ({
   };
 
   const handleSaveAnnotation = async () => {
-    if (!selectedPhoto || !assistantText.trim()) {
-      return notify(tr("Bitte ein Foto wählen und die gewünschte Antwort eingeben.", "Please select a photo and enter the desired response."), "error");
+    let finalAssistant = assistantText.trim();
+    if (!finalAssistant && (fldLocation || fldIndicators || fldParts || fldWork || fldCost)) {
+      finalAssistant = [
+        `### 1. Betroffenes Bauteil & Position\n${fldLocation.trim() || "–"}`,
+        `### 2. Schadensbild & Indikatoren\n${fldIndicators.trim() || "–"}`,
+        `### 3. Betroffene / ersetzte Teile\n${fldParts.trim() || "–"}`,
+        `### 4. Durchgeführte / erforderliche Arbeiten\n${fldWork.trim() || "–"}`,
+        `### 5. Kosten & Bewertung\n${fldCost.trim() || "–"}`,
+      ].join("\n\n");
+      setAssistantText(finalAssistant);
     }
+    if (!selectedPhoto || !finalAssistant) {
+      return notify(tr("Bitte ein Foto wählen und Schadensdetails oder Gutachten-Antwort eingeben.", "Please select a photo and enter damage details or report answer."), "error");
+    }
+    const sf: StructuredDamageFields = {
+      location: fldLocation.trim(),
+      damage_indicators: fldIndicators.trim(),
+      parts: fldParts.trim(),
+      work_done: fldWork.trim(),
+      cost_estimate: fldCost.trim(),
+    };
     try {
       await apiFetch("/api/vlm/annotations", {
         method: "POST",
@@ -287,18 +481,22 @@ export const VisionPage: React.FC<{ systemInfo?: SystemInfoResponse }> = ({
           use_case_id: selectedUcId || "bootsschaden_gutachter",
           image_path: selectedPhoto.path,
           user_prompt: userPrompt.trim() || currentUc?.default_prompt || tr("Analysiere dieses Bild.", "Analyze this image."),
-          assistant: assistantText.trim(),
+          assistant: finalAssistant,
           system_prompt: currentUc?.system_prompt || "",
+          case_id: caseId.trim(),
+          case_title: caseId.trim(),
+          structured_fields: sf,
         }),
       });
       setPhotos((prev) =>
         prev.map((x) =>
           x.path === selectedPhoto.path
-            ? { ...x, annotated: true, user_prompt: userPrompt, assistant: assistantText }
+            ? { ...x, annotated: true, user: userPrompt, user_prompt: userPrompt, assistant: finalAssistant, case_id: caseId.trim(), case_title: caseId.trim(), structured_fields: sf }
             : x
         )
       );
       loadUseCases();
+      loadCases();
       notify(tr("Trainingsbeispiel gespeichert!", "Training example saved!"), "success");
     } catch (e) {
       notify(String(e), "error");
@@ -325,43 +523,107 @@ export const VisionPage: React.FC<{ systemInfo?: SystemInfoResponse }> = ({
   };
 
   const handleStartVlmTrain = async () => {
+    const payload = {
+      use_case_id: selectedUcId || "bootsschaden_gutachter",
+      model_id: effectiveVlmModel,
+      adapter_name: vlmAdapterName.trim() || "vlm_adapter_v1",
+      quantization: vlmQuant,
+      epochs: vlmEpochs,
+      grad_accum: vlmGradAccum,
+      learning_rate: vlmLr,
+      lora_r: vlmLoraR,
+      lora_alpha: vlmLoraAlpha,
+      max_image_size: vlmMaxImg,
+      forward_hf_token: vlmTarget !== "local" ? vlmForwardHfToken : false,
+    };
     try {
-      await apiFetch("/api/vlm/train/start", {
-        method: "POST",
-        body: JSON.stringify({
-          use_case_id: selectedUcId || "bootsschaden_gutachter",
-          model_id: effectiveVlmModel,
-          adapter_name: vlmAdapterName.trim() || "vlm_adapter_v1",
-          quantization: vlmQuant,
-          epochs: vlmEpochs,
-          grad_accum: vlmGradAccum,
-          learning_rate: vlmLr,
-          lora_r: vlmLoraR,
-          lora_alpha: vlmLoraAlpha,
-          max_image_size: vlmMaxImg,
-        }),
-      });
-      notify(tr("VLM-Training gestartet!", "VLM training started!"), "success");
-      loadVlmAdapters();
+      if (vlmTarget === "local") {
+        await apiFetch("/api/vlm/train/start", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        notify(tr("Lokales VLM-Training gestartet!", "Local VLM training started!"), "success");
+        loadVlmAdapters();
+      } else {
+        const w = gpuWorkers.find((x) => x.id === vlmTarget);
+        notify(
+          tr(`Übertrage Fotos & starte VLM-Training auf ${w?.name || "GPU-Server"}...`, `Uploading photos & starting VLM training on ${w?.name || "GPU server"}...`),
+          "info"
+        );
+        const res = await apiFetch<{ status?: VlmTrainStatus }>(
+          `/api/workers/${encodeURIComponent(vlmTarget)}/vlm/train/start`,
+          {
+            method: "POST",
+            body: JSON.stringify(payload),
+          }
+        );
+        if (res?.status) setRemoteVlmStatus(res.status);
+        notify(
+          tr(`Remote-VLM-Training auf ${w?.name || "GPU-Server"} gestartet!`, `Remote VLM training started on ${w?.name || "GPU server"}!`),
+          "success"
+        );
+      }
     } catch (e) {
       notify(String(e), "error");
     }
   };
 
+  const handleStopVlmTrain = async () => {
+    try {
+      if (vlmTarget === "local") {
+        await apiFetch("/api/vlm/train/stop", { method: "POST" });
+      } else {
+        await apiFetch(`/api/workers/${encodeURIComponent(vlmTarget)}/vlm/train/stop`, { method: "POST" });
+      }
+      notify(tr("Stopp-Signal gesendet.", "Stop signal sent."), "info");
+    } catch (e) {
+      notify(String(e), "error");
+    }
+  };
+
+  const handlePullRemoteVlmAdapter = async () => {
+    if (vlmTarget === "local") return;
+    const name = vlmAdapterName.trim() || "vlm_adapter_v1";
+    setPullingVlmAdapter(true);
+    try {
+      await apiFetch(`/api/workers/${encodeURIComponent(vlmTarget)}/vlm/adapters/${encodeURIComponent(name)}/pull`, {
+        method: "POST",
+      });
+      await loadVlmAdapters();
+      notify(
+        tr(`VLM-Adapter '${name}' vom GPU-Server heruntergeladen! Jetzt unter „3. Testen“ auswählbar.`, `VLM adapter '${name}' downloaded from GPU server! Now selectable under "3. Test".`),
+        "success"
+      );
+    } catch (e) {
+      notify(String(e), "error");
+    } finally {
+      setPullingVlmAdapter(false);
+    }
+  };
+
   const handleAnalyzePhoto = async () => {
-    if (!testFile) return notify(tr("Bitte ein Testfoto auswählen.", "Please select a test photo."), "error");
+    if (testFiles.length === 0) return notify(tr("Bitte mindestens ein Testfoto auswählen (auch 30–40 Fotos möglich).", "Please select at least one test photo (up to 40 photos supported)."), "error");
     setTesting(true);
+    setFollowupHistory([]);
     try {
       const fd = new FormData();
-      fd.append("file", testFile);
+      testFiles.forEach((f) => fd.append("files", f));
       fd.append("base_model", effectiveVlmModel);
       if (testAdapterPath) fd.append("adapter_path", testAdapterPath);
-      fd.append("prompt", testPrompt.trim() || currentUc?.default_prompt || tr("Analysiere dieses Bild detailliert.", "Analyze this image in detail."));
-      const res = await apiFetch<{ response?: string; text?: string; reply?: string }>(
-        "/api/vlm/analyze",
-        { method: "POST", body: fd }
+      fd.append("prompt", testPrompt.trim() || currentUc?.default_prompt || tr("Analysiere dieses Schadensfoto detailliert: Bauteil, Position, Schadensindikatoren, betroffene Teile, erforderliche Arbeiten und Kosten.", "Analyze this damage photo in detail: part, location, indicators, affected parts, required work, and cost."));
+      fd.append("system_prompt", currentUc?.system_prompt || "");
+      fd.append("consolidate", String(testConsolidate));
+      const res = await apiFetch<{
+        reply?: string;
+        consolidated_report?: string;
+        per_photo?: { index: string; name: string; analysis: string }[];
+      }>("/api/vlm/analyze-multi", { method: "POST", body: fd });
+      setTestResult(res.consolidated_report || res.reply || "");
+      setTestPerPhoto(res.per_photo || []);
+      notify(
+        tr(`${testFiles.length} Foto(s) analysiert – du kannst jetzt direkt Rückfragen stellen!`, `${testFiles.length} photo(s) analyzed – you can now ask follow-up questions!`),
+        "success"
       );
-      setTestResult(res.response || res.reply || res.text || JSON.stringify(res, null, 2));
     } catch (e) {
       notify(String(e), "error");
     } finally {
@@ -369,8 +631,40 @@ export const VisionPage: React.FC<{ systemInfo?: SystemInfoResponse }> = ({
     }
   };
 
+  const handleFollowup = async () => {
+    const q = followupInput.trim();
+    if (!q || !testResult) return;
+    setFollowupBusy(true);
+    setFollowupInput("");
+    const fullContext = [
+      testResult,
+      ...testPerPhoto.map((p) => `### Foto ${p.index} (${p.name})\n${p.analysis}`),
+    ].join("\n\n");
+    const nextHist = [...followupHistory, { role: "user" as const, content: q }];
+    setFollowupHistory(nextHist);
+    try {
+      const res = await apiFetch<{ reply?: string }>("/api/vlm/followup", {
+        method: "POST",
+        body: JSON.stringify({
+          base_model: effectiveVlmModel,
+          adapter_path: testAdapterPath,
+          report_context: fullContext,
+          history: followupHistory,
+          question: q,
+          system_prompt: currentUc?.system_prompt || "",
+        }),
+      });
+      setFollowupHistory([...nextHist, { role: "assistant", content: res.reply || "" }]);
+    } catch (e) {
+      notify(String(e), "error");
+    } finally {
+      setFollowupBusy(false);
+    }
+  };
+
+  const activeVlmStatus = vlmTarget === "local" ? vlmStatus : remoteVlmStatus;
   const vlmRunning = Boolean(
-    vlmStatus && ["loading", "training", "saving"].includes(vlmStatus.status || "")
+    activeVlmStatus && ["loading", "training", "saving"].includes(activeVlmStatus.status || "")
   );
 
   return (
@@ -507,6 +801,163 @@ export const VisionPage: React.FC<{ systemInfo?: SystemInfoResponse }> = ({
             </div>
           </div>
 
+          {/* 1A. Bulk Import for 100-500+ Page Damage Reports (PDF/DOCX/TXT/MD) + 30-40 Case Photos */}
+          <div className="card">
+            <div className="card-header">
+              <div>
+                <h3>{tr("📄 Langes Gutachten & Schadensfall importieren (PDF / DOCX / TXT / MD · 100+ Seiten)", "📄 Import Long Expert Report & Damage Case (PDF / DOCX / TXT / MD · 100+ Pages)")}</h3>
+                <div className="muted">
+                  {tr(
+                    "Zerlegt mehrhundertseitige Gutachten automatisch in Abschnitte, extrahiert eingebettete Fotos (oder ordnet 30–40 Fotos aus einem Ordner zu) und erzeugt fertige VLM- & Text-LLM-Trainingsdaten.",
+                    "Automatically chunks 100+ page reports, extracts embedded photos (or pairs 30–40 photos from a folder), and generates ready-to-train VLM & Text-LLM datasets."
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                onClick={() => setShowReportImport((v) => !v)}
+              >
+                <Upload size={13} /> {showReportImport ? tr("Zuklappen", "Hide") : tr("Gutachten importieren", "Import Report")}
+              </button>
+            </div>
+
+            {showReportImport ? (
+              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                <div className="grid-2" style={{ gap: 10 }}>
+                  <div className="field">
+                    <label>{tr("Fall-Name / Schadensfall-ID (gruppiert alle 30–40 Fotos)", "Case Name / ID (groups all 30–40 photos)")}</label>
+                    <input
+                      type="text"
+                      value={impCaseTitle}
+                      onChange={(e) => setImpCaseTitle(e.target.value)}
+                      placeholder={tr("z. B. Fall_2026_01_Bootsschaden_Steuerbord", "e.g. Case_2026_01_Hull_Damage")}
+                    />
+                  </div>
+                  <div className="field">
+                    <label>{tr("Gutachten-Datei hochladen (PDF, DOCX, TXT, MD)", "Upload Report File (PDF, DOCX, TXT, MD)")}</label>
+                    <input
+                      type="file"
+                      accept=".pdf,.docx,.txt,.md,.markdown"
+                      onChange={(e) => setImpReportFile(e.target.files?.[0] || null)}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid-2" style={{ gap: 10 }}>
+                  <div className="field">
+                    <label>{tr("Oder lokaler Dateipfad (ideal für sehr große 300-Seiten-PDFs)", "Or Local File Path (ideal for huge 300-page PDFs)")}</label>
+                    <input
+                      type="text"
+                      value={impReportPath}
+                      onChange={(e) => setImpReportPath(e.target.value)}
+                      placeholder={tr("z. B. E:\\Gutachten\\Schadensgutachten_2026.pdf", "e.g. C:\\Reports\\Damage_Report_2026.pdf")}
+                    />
+                  </div>
+                  <div className="row" style={{ alignItems: "flex-end", gap: 6 }}>
+                    <div className="field grow">
+                      <label>{tr("Zugehöriger Foto-Ordner (optional, z. B. 30–40 Schadensfotos)", "Associated Photo Folder (optional, e.g. 30–40 photos)")}</label>
+                      <input
+                        type="text"
+                        value={impPhotoFolder}
+                        onChange={(e) => setImpPhotoFolder(e.target.value)}
+                        placeholder={tr("Leer = nur eingebettete Fotos oder Ordner unten", "Empty = embedded photos or folder below")}
+                      />
+                    </div>
+                    <button type="button" className="btn btn-sm" onClick={() => pickFolder(impPhotoFolder, setImpPhotoFolder)}>
+                      <FolderOpen size={13} color="#fbbf24" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="row" style={{ flexWrap: "wrap", gap: 14 }}>
+                  <label className="checkbox-row">
+                    <input type="checkbox" checked={impExtractImgs} onChange={(e) => setImpExtractImgs(e.target.checked)} />
+                    <span>{tr("Eingebettete Fotos aus PDF/DOCX automatisch extrahieren", "Auto-extract embedded photos from PDF/DOCX")}</span>
+                  </label>
+                  <label className="checkbox-row">
+                    <input type="checkbox" checked={impAlsoTextDs} onChange={(e) => setImpAlsoTextDs(e.target.checked)} />
+                    <span>{tr("Zusätzlich komplettes Gutachten als Text-LLM-Datensatz (.jsonl) erzeugen", "Also create full text-report dataset (.jsonl) for Text-LLM")}</span>
+                  </label>
+                  <label className="checkbox-row">
+                    <input type="checkbox" checked={impUseLlm} onChange={(e) => setImpUseLlm(e.target.checked)} />
+                    <span>{tr("Abschnitte per lokalem LLM (Ollama / LM Studio) verfeinern", "Refine chunks using local LLM (Ollama / LM Studio)")}</span>
+                  </label>
+                </div>
+
+                {impUseLlm ? (
+                  <div className="grid-2" style={{ gap: 10 }}>
+                    <div className="field">
+                      <label>LLM Endpoint (Ollama / LM Studio)</label>
+                      <input type="text" value={impLlmEndpoint} onChange={(e) => setImpLlmEndpoint(e.target.value)} />
+                    </div>
+                    <div className="field">
+                      <label>{tr("LLM Modell-ID", "LLM Model ID")}</label>
+                      <input type="text" value={impLlmModel} onChange={(e) => setImpLlmModel(e.target.value)} />
+                    </div>
+                  </div>
+                ) : null}
+
+                <div className="row">
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={impStatus?.status === "running"}
+                    onClick={handleStartReportImport}
+                  >
+                    <Play size={14} /> {impStatus?.status === "running" ? tr("Import läuft...", "Importing...") : tr("Gutachten & Fotos jetzt importieren", "Import Report & Photos Now")}
+                  </button>
+                  {impStatus?.status === "running" ? (
+                    <button
+                      type="button"
+                      className="btn btn-danger btn-sm"
+                      onClick={() => apiFetch("/api/vlm/report-import/stop", { method: "POST" })}
+                    >
+                      <Square size={12} /> {tr("Stopp", "Stop")}
+                    </button>
+                  ) : null}
+                  {impStatus && impStatus.status !== "idle" ? (
+                    <span className="muted" style={{ fontSize: 12 }}>
+                      {impStatus.total_pages || 0} {tr("Seiten", "pages")} · {impStatus.vlm_examples_created || 0} VLM · {impStatus.text_examples_created || 0} Text
+                      {impStatus.output_text_dataset ? ` (${impStatus.output_text_dataset})` : ""}
+                    </span>
+                  ) : null}
+                </div>
+
+                {impStatus && (impStatus.logs?.length ?? 0) > 0 ? (
+                  <div className="console-box" style={{ maxHeight: 140 }}>
+                    {(impStatus.logs || []).slice(-18).join("\n")}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
+            {/* Saved Damage Cases Overview */}
+            {cases.length > 0 ? (
+              <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 4 }}>
+                <div className="muted" style={{ fontSize: 12, fontWeight: 600 }}>
+                  {tr("Gespeicherte Schadensfälle (Klick lädt alle Fotos des Falls in den Editor):", "Saved Damage Cases (click to load all case photos into editor):")}
+                </div>
+                <div className="chip-grid">
+                  {cases.map((c) => (
+                    <button
+                      key={c.case_id}
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => {
+                        setPhotos(c.photos || []);
+                        if (c.photos?.length > 0) selectPhoto(c.photos[0]);
+                        notify(tr(`Fall „${c.case_title}“ (${c.photo_count} Fotos) geladen.`, `Case "${c.case_title}" (${c.photo_count} photos) loaded.`), "info");
+                      }}
+                    >
+                      📁 {c.case_title} ({c.photo_count} {tr("Fotos", "photos")})
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+          </div>
+
           {/* 1. Prepare Training Examples from Photos */}
           <div className="card">
             <div className="card-header">
@@ -637,6 +1088,69 @@ export const VisionPage: React.FC<{ systemInfo?: SystemInfoResponse }> = ({
                   )}
                 </div>
 
+                <div className="grid-2" style={{ gap: 8 }}>
+                  <div className="field">
+                    <label>{tr("Schadensfall / Gutachten-ID (für 30–40 Fotos)", "Damage Case / Report ID (for 30–40 photos)")}</label>
+                    <input
+                      type="text"
+                      value={caseId}
+                      onChange={(e) => setCaseId(e.target.value)}
+                      placeholder={tr("z. B. Fall_2026_01_Steuerbord", "e.g. Case_2026_01_Hull")}
+                    />
+                  </div>
+                  <div className="field">
+                    <label>{tr("Wo ist der Schaden? (Bauteil & Position)", "Where is the damage? (Part & Location)")}</label>
+                    <input
+                      type="text"
+                      value={fldLocation}
+                      onChange={(e) => setFldLocation(e.target.value)}
+                      placeholder={tr("z. B. Steuerbord-Rumpf, Bugbereich unten", "e.g. Starboard hull, lower bow")}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid-2" style={{ gap: 8 }}>
+                  <div className="field">
+                    <label>{tr("Schadensbild & Indikatoren", "Damage Pattern & Indicators")}</label>
+                    <input
+                      type="text"
+                      value={fldIndicators}
+                      onChange={(e) => setFldIndicators(e.target.value)}
+                      placeholder={tr("z. B. Gelcoat-Riss 25 cm, Delamination, Feuchtigkeit", "e.g. 25 cm gelcoat crack, delamination")}
+                    />
+                  </div>
+                  <div className="field">
+                    <label>{tr("Betroffene / ersetzte Teile", "Affected / Replaced Parts")}</label>
+                    <input
+                      type="text"
+                      value={fldParts}
+                      onChange={(e) => setFldParts(e.target.value)}
+                      placeholder={tr("z. B. GFK-Laminat, Relingstütze, Dichtung", "e.g. fiberglass mat, stanchion, seal")}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid-2" style={{ gap: 8 }}>
+                  <div className="field">
+                    <label>{tr("Durchgeführte / erforderliche Arbeiten", "Work Performed / Required Repairs")}</label>
+                    <input
+                      type="text"
+                      value={fldWork}
+                      onChange={(e) => setFldWork(e.target.value)}
+                      placeholder={tr("z. B. Ausschleifen, 3 Lagen laminieren, Gelcoat-Finish", "e.g. grind out, laminate 3 layers, gelcoat finish")}
+                    />
+                  </div>
+                  <div className="field">
+                    <label>{tr("Kosten / Aufwand / Bewertung", "Cost / Effort / Assessment")}</label>
+                    <input
+                      type="text"
+                      value={fldCost}
+                      onChange={(e) => setFldCost(e.target.value)}
+                      placeholder={tr("z. B. 1.800 – 2.400 €, ca. 14 Std.", "e.g. €1,800 – €2,400, approx. 14 hrs")}
+                    />
+                  </div>
+                </div>
+
                 <div className="field">
                   <label>{tr("Trainingsfrage zum Foto", "Training Prompt for Photo")}</label>
                   <input
@@ -647,7 +1161,14 @@ export const VisionPage: React.FC<{ systemInfo?: SystemInfoResponse }> = ({
                   />
                 </div>
 
-                <div className="row" style={{ gap: 6 }}>
+                <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={applyStructuredFieldsToText}
+                  >
+                    📝 {tr("Struktur übernehmen", "Apply Structure")}
+                  </button>
                   <button
                     type="button"
                     className="btn btn-sm"
@@ -720,6 +1241,52 @@ export const VisionPage: React.FC<{ systemInfo?: SystemInfoResponse }> = ({
               </div>
 
               <div className="field">
+                <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+                  <label style={{ marginBottom: 0 }}>
+                    {tr("Ziel-GPU / Server", "Target GPU / Server")}
+                    <HelpTip
+                      text={tr(
+                        "Wähle zwischen deiner lokalen GPU oder einem entfernten KI GPU-Node im Netzwerk. Fotos und Annotationen werden automatisch verschlüsselt/per Token an den Server übertragen.",
+                        "Choose between your local GPU or a remote KI GPU-Node on your network. Photos and annotations are transferred automatically to the server."
+                      )}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={loadGpuWorkers}
+                    title={tr("GPU-Server-Liste aktualisieren", "Refresh GPU server list")}
+                  >
+                    <RefreshCw size={11} />
+                  </button>
+                </div>
+                <select value={vlmTarget} onChange={(e) => setVlmTarget(e.target.value)}>
+                  <option value="local">🖥️ {tr("Lokal (Dieser PC)", "Local (This PC)")}</option>
+                  {gpuWorkers.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.online ? "🟢" : "🔴"} {w.name}
+                      {w.gpu_name ? ` (${w.gpu_name}${w.vram_total_gb ? ` · ${w.vram_total_gb} GB` : ""})` : ""}
+                    </option>
+                  ))}
+                </select>
+                {vlmTarget !== "local" ? (
+                  <label className="row" style={{ gap: 6, marginTop: 6, fontSize: 12, cursor: "pointer" }}>
+                    <input
+                      type="checkbox"
+                      checked={vlmForwardHfToken}
+                      onChange={(e) => setVlmForwardHfToken(e.target.checked)}
+                    />
+                    <span>
+                      {tr(
+                        "HF-Token an GPU-Server mitübertragen (Opt-in – wird dort nicht gespeichert)",
+                        "Forward HF token to GPU server (opt-in – not persisted there)"
+                      )}
+                    </span>
+                  </label>
+                ) : null}
+              </div>
+
+              <div className="field">
                 <label>
                   {tr("Bildmodell-Katalog (Gemma 4, Qwen VL, Ministral)", "Vision Model Catalog (Gemma 4, Qwen VL, Ministral)")}
                   <HelpTip text={tr("Multimodale Vision-Language-Modelle verstehen Fotos und erzeugen strukturierte Fachberichte.", "Multimodal vision-language models understand photos and generate structured technical reports.")} />
@@ -788,35 +1355,56 @@ export const VisionPage: React.FC<{ systemInfo?: SystemInfoResponse }> = ({
                   <button
                     type="button"
                     className="btn btn-danger"
-                    onClick={() => apiFetch("/api/vlm/train/stop", { method: "POST" })}
+                    onClick={handleStopVlmTrain}
                   >
                     <Square size={13} /> {tr("Stopp", "Stop")}
                   </button>
                 ) : null}
               </div>
 
-              {vlmStatus && (vlmRunning || (vlmStatus.logs?.length ?? 0) > 0) ? (
-                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  <div className="row" style={{ justifyContent: "space-between" }}>
-                    <span className="badge accent">{(vlmStatus.status || "idle").toUpperCase()}</span>
-                    <span className="muted">
-                      Step {vlmStatus.current_step || 0}/{vlmStatus.total_steps || 0}
-                    </span>
-                  </div>
-                  <div className="console-box" style={{ maxHeight: 130 }}>
-                    {(vlmStatus.logs || []).slice(-12).join("\n")}
-                  </div>
-                </div>
+              {vlmTarget !== "local" && activeVlmStatus?.status && ["completed", "stopped"].includes(activeVlmStatus.status) ? (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={pullingVlmAdapter}
+                  onClick={handlePullRemoteVlmAdapter}
+                >
+                  <Download size={13} />{" "}
+                  {pullingVlmAdapter
+                    ? tr("Lade VLM-Adapter herunter...", "Downloading VLM adapter...")
+                    : tr("Fertigen VLM-Adapter vom GPU-Server abholen", "Download finished VLM adapter from GPU server")}
+                </button>
               ) : null}
+
+              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                <div className="row" style={{ justifyContent: "space-between" }}>
+                  <span className={`badge ${activeVlmStatus?.status === "error" ? "red" : vlmRunning ? "green" : "accent"}`}>
+                    {(activeVlmStatus?.status || "idle").toUpperCase()}
+                    {vlmTarget !== "local" ? " · REMOTE" : ""}
+                  </span>
+                  <span className="muted">
+                    Step {activeVlmStatus?.current_step || 0}/{activeVlmStatus?.total_steps || 0}
+                    {activeVlmStatus?.latest_loss != null ? ` · Loss ${activeVlmStatus.latest_loss}` : ""}
+                  </span>
+                </div>
+                {activeVlmStatus?.error ? (
+                  <div style={{ color: "#fca5a5", fontSize: 12 }}>{activeVlmStatus.error}</div>
+                ) : null}
+                <div className="console-box" style={{ maxHeight: 160, minHeight: 80 }}>
+                  {(activeVlmStatus?.logs && activeVlmStatus.logs.length > 0)
+                    ? activeVlmStatus.logs.slice(-20).join("\n")
+                    : tr("Noch keine VLM-Trainingsprotokolle in dieser Sitzung.", "No VLM training logs yet in this session.")}
+                </div>
+              </div>
             </div>
 
-            {/* 3. Test Trained VLM Model */}
+            {/* 3. Test Trained VLM Model (Multi-Photo + Follow-up Q&A) */}
             <div className="card">
               <div className="card-header">
                 <div>
-                  <h3>{tr("3. 🔍 Trainiertes Modell testen (Foto hochladen)", "3. 🔍 Test Trained Model (Upload Photo)")}</h3>
+                  <h3>{tr("3. 🔍 Trainiertes Modell testen (1–40 Fotos & Nachfragen)", "3. 🔍 Test Trained Model (1–40 Photos & Follow-up Q&A)")}</h3>
                   <div className="muted">
-                    {tr("Prüfe dein trainiertes VLM-Modell direkt an einem neuen Foto.", "Test your trained VLM model directly on a new photo.")}
+                    {tr("Lade ein oder mehrere Schadensfotos hoch, erstelle ein Gesamt-Gutachten und stelle gezielte Rückfragen an die KI.", "Upload one or multiple damage photos, generate a consolidated report, and ask targeted follow-up questions.")}
                   </div>
                 </div>
                 <button type="button" className="btn btn-sm" onClick={loadVlmAdapters}>
@@ -837,17 +1425,23 @@ export const VisionPage: React.FC<{ systemInfo?: SystemInfoResponse }> = ({
                   </select>
                 </div>
                 <div className="field grow">
-                  <label>{tr("Testfoto", "Test Photo")}</label>
+                  <label>{tr(`Testfotos (${testFiles.length} gewählt · bis 40 möglich)`, `Test Photos (${testFiles.length} selected · up to 40)`)}</label>
                   <input
                     type="file"
                     accept="image/*"
-                    onChange={(e) => setTestFile(e.target.files?.[0] || null)}
+                    multiple
+                    onChange={(e) => setTestFiles(Array.from(e.target.files || []).slice(0, 40))}
                   />
                 </div>
               </div>
 
+              <label className="checkbox-row">
+                <input type="checkbox" checked={testConsolidate} onChange={(e) => setTestConsolidate(e.target.checked)} />
+                <span>{tr("Bei mehreren Fotos automatisch ein konsolidiertes Gesamt-Gutachten erstellen", "Automatically synthesize a consolidated expert report for multiple photos")}</span>
+              </label>
+
               <div className="field">
-                <label>{tr("Frage / Zusatzinfos zum Foto (optional)", "Question / Additional Notes for Photo (optional)")}</label>
+                <label>{tr("Frage / Prüfanweisung zu den Fotos", "Question / Inspection Prompt for Photos")}</label>
                 <textarea
                   rows={2}
                   value={testPrompt}
@@ -858,25 +1452,93 @@ export const VisionPage: React.FC<{ systemInfo?: SystemInfoResponse }> = ({
               <button
                 type="button"
                 className="btn btn-primary"
-                disabled={testing || !testFile}
+                disabled={testing || testFiles.length === 0}
                 onClick={handleAnalyzePhoto}
               >
-                <Search size={14} /> {testing ? tr("Analysiere Foto...", "Analyzing photo...") : tr("Foto jetzt analysieren", "Analyze Photo Now")}
+                <Search size={14} />{" "}
+                {testing
+                  ? tr(`Analysiere ${testFiles.length} Foto(s)...`, `Analyzing ${testFiles.length} photo(s)...`)
+                  : tr(`${testFiles.length || 1} Foto(s) jetzt analysieren`, `Analyze ${testFiles.length || 1} Photo(s) Now`)}
               </button>
 
               <div
                 className="entry-card"
-                style={{ minHeight: 170, whiteSpace: "pre-wrap", fontSize: 13 }}
+                style={{ minHeight: 160, maxHeight: 340, overflowY: "auto", whiteSpace: "pre-wrap", fontSize: 13 }}
               >
                 {testResult || (
                   <span className="muted">
                     {tr(
-                      "Lade oben ein Testfoto hoch und klicke auf „Foto jetzt analysieren“.",
-                      'Upload a test photo above and click "Analyze Photo Now".'
+                      "Lade oben 1 bis 40 Testfotos hoch und klicke auf „Foto(s) jetzt analysieren“.",
+                      'Upload 1 to 40 test photos above and click "Analyze Photo(s) Now".'
                     )}
                   </span>
                 )}
               </div>
+
+              {testPerPhoto.length > 1 ? (
+                <details style={{ marginTop: 4 }}>
+                  <summary style={{ cursor: "pointer", fontSize: 12.5, fontWeight: 600 }}>
+                    {tr(`Einzelbefunde je Foto anzeigen (${testPerPhoto.length} Fotos)`, `Show per-photo findings (${testPerPhoto.length} photos)`)}
+                  </summary>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 8, maxHeight: 260, overflowY: "auto" }}>
+                    {testPerPhoto.map((p) => (
+                      <div key={p.index} className="entry-card" style={{ fontSize: 12, whiteSpace: "pre-wrap" }}>
+                        <strong>Foto {p.index}: {p.name}</strong>
+                        <div style={{ marginTop: 4 }}>{p.analysis}</div>
+                      </div>
+                    ))}
+                  </div>
+                </details>
+              ) : null}
+
+              {/* Interactive Follow-up Q&A to verify if the model really recognized details */}
+              {testResult ? (
+                <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 6, paddingTop: 10, borderTop: "1px solid var(--border)" }}>
+                  <strong style={{ fontSize: 12.5 }}>
+                    💬 {tr("Direkt nachfragen (Prüf-Chat zum erkannten Schaden)", "Ask Follow-up Questions (Verify Model Recognition)")}
+                  </strong>
+                  {followupHistory.length > 0 ? (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 200, overflowY: "auto" }}>
+                      {followupHistory.map((m, i) => (
+                        <div
+                          key={i}
+                          className="entry-card"
+                          style={{
+                            fontSize: 12.5,
+                            whiteSpace: "pre-wrap",
+                            borderColor: m.role === "user" ? "rgba(99,102,241,0.45)" : "rgba(16,185,129,0.4)",
+                          }}
+                        >
+                          <strong>{m.role === "user" ? tr("Du", "You") : tr("KI-Modell", "AI Model")}:</strong> {m.content}
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                  <div className="row">
+                    <input
+                      type="text"
+                      className="grow"
+                      value={followupInput}
+                      onChange={(e) => setFollowupInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !e.shiftKey) {
+                          e.preventDefault();
+                          handleFollowup();
+                        }
+                      }}
+                      placeholder={tr("z. B. Erkennst du den Riss auf Foto 3? Welche Ersatzteile & Arbeiten fehlen?", "e.g. Do you see the crack in photo 3? Which parts & repairs are missing?")}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={followupBusy || !followupInput.trim()}
+                      onClick={handleFollowup}
+                    >
+                      {followupBusy ? "..." : tr("Fragen", "Ask")}
+                    </button>
+                  </div>
+                </div>
+              ) : null}
             </div>
           </div>
         </div>
@@ -912,7 +1574,7 @@ export const VisionPage: React.FC<{ systemInfo?: SystemInfoResponse }> = ({
                   type="text"
                   value={clsFolder}
                   onChange={(e) => setClsFolder(e.target.value)}
-                  placeholder={tr("z. B. C:\\AI\\training\\vision_daten", "e.g. C:\\AI\\training\\vision_data")}
+                  placeholder={tr("z. B. E:\\KI\\training\\vision_daten", "e.g. E:\\AI\\training\\vision_data")}
                 />
               </div>
               <button

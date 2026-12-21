@@ -254,11 +254,12 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({
   const loadExtras = async () => {
     try {
       const [wRes, eRes, cpRes] = await Promise.all([
-        apiFetch<{ workers: WorkerNode[] }>("/api/workers"),
+        apiFetch<WorkerNode[] | { workers: WorkerNode[] }>("/api/workers"),
         apiFetch<ExportItem[]>("/api/exports"),
         apiFetch<ResumableCheckpoint[]>("/api/training/resumable"),
       ]);
-      setWorkers((wRes.workers || []).filter((w) => w.server_type === "studio_gpu"));
+      const allWorkers = Array.isArray(wRes) ? wRes : (wRes?.workers || []);
+      setWorkers(allWorkers.filter((w) => w.server_type === "studio_gpu"));
       setExportsList(Array.isArray(eRes) ? eRes : []);
       setCheckpoints(Array.isArray(cpRes) ? cpRes : []);
     } catch {
@@ -636,9 +637,22 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({
         <div className="card">
           <div className="card-header">
             <h3>{tr("Konfiguration", "Configuration")}</h3>
-            <button type="button" className="btn btn-sm" onClick={applyBestPractice}>
-              <Sparkles size={12} /> {tr("Best Practice setzen", "Apply Best Practice")}
-            </button>
+            <div className="row" style={{ gap: 6 }}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => window.dispatchEvent(new CustomEvent("kichat:open"))}
+                title={tr(
+                  "KI-Assistent zu Modellen, QLoRA-Einstellungen & Exporten befragen",
+                  "Ask AI Assistant about models, QLoRA settings & exports"
+                )}
+              >
+                🤖 {tr("KI-Hilfe", "AI Help")}
+              </button>
+              <button type="button" className="btn btn-sm" onClick={applyBestPractice}>
+                <Sparkles size={12} /> {tr("Best Practice setzen", "Apply Best Practice")}
+              </button>
+            </div>
           </div>
 
           <div className="field">

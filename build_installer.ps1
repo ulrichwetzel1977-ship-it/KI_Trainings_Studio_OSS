@@ -28,6 +28,15 @@ Copy-Item $RustBin "$StageDir\ki-control-plane.exe" -Force
 Copy-Item ".\backend" "$StageDir\backend" -Recurse -Force
 if (Test-Path ".\scripts") { Copy-Item ".\scripts" "$StageDir\scripts" -Recurse -Force }
 if (Test-Path ".\locales") { Copy-Item ".\locales" "$StageDir\locales" -Recurse -Force }
+if (Test-Path ".\ki") { Copy-Item ".\ki" "$StageDir\ki" -Recurse -Force }
+if (Test-Path ".\libs\ki-chat-kit") {
+    New-Item -ItemType Directory -Path "$StageDir\libs\ki-chat-kit" -Force | Out-Null
+    foreach ($sub in @("python", "spec", "ui", "environments", "prompts")) {
+        if (Test-Path ".\libs\ki-chat-kit\$sub") {
+            Copy-Item ".\libs\ki-chat-kit\$sub" "$StageDir\libs\ki-chat-kit\$sub" -Recurse -Force
+        }
+    }
+}
 New-Item -ItemType Directory -Path "$StageDir\frontend-ts" -Force | Out-Null
 Copy-Item ".\frontend-ts\dist" "$StageDir\frontend-ts\dist" -Recurse -Force
 foreach ($f in @("pyproject.toml", "requirements-bootstrap.txt", "start.ps1", "start_linux.sh", "start_macos.command", "README.md", "LICENSE")) {
